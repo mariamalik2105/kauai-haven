@@ -1,122 +1,47 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useEffect } from 'react';
+import { useGame } from './store/gameStore';
+import { useSettings } from './store/settingsStore';
+import { audio } from './audio/AudioManager';
+import { TitleScreen } from './screens/TitleScreen';
+import { SetupScreen } from './screens/SetupScreen';
+import { StoryScreen } from './screens/StoryScreen';
+import { HowToPlayScreen } from './screens/HowToPlayScreen';
+import { GameScreen } from './screens/GameScreen';
+import { ResultsScreen } from './screens/ResultsScreen';
+import { CreditsScreen } from './screens/CreditsScreen';
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+  const screen = useGame((s) => s.screen);
+  const reduced = useSettings((s) => s.reducedMotion);
+
+  // Browsers only allow audio after a user gesture.
+  useEffect(() => {
+    const unlock = () => audio.unlock();
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('reduced', reduced);
+  }, [reduced]);
 
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+      {screen === 'title' && <TitleScreen initial="title" />}
+      {screen === 'menu' && <TitleScreen initial="menu" />}
+      {screen === 'setup' && <SetupScreen />}
+      {screen === 'story' && <StoryScreen />}
+      {screen === 'howto' && <HowToPlayScreen />}
+      {screen === 'game' && <GameScreen />}
+      {screen === 'results' && <ResultsScreen />}
+      {screen === 'credits' && <CreditsScreen />}
+      <div className="paper small-screen-note" role="note">
+        Kauaʻi Haven is a tabletop-sized game. For the best experience play on a laptop or desktop, or rotate a tablet to landscape.
+      </div>
     </>
-  )
+  );
 }
-
-export default App

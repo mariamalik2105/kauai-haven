@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 260">
+  <!-- Developer-made stand-in for the Juliet Rice Wichman Botanical Research Center,
+       drawn to match the art team's flat, thick-outline style. Replace with team art when available. -->
+  <g stroke="#1b1b1b" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M18 232 Q160 214 302 232 L302 246 Q160 232 18 246 Z" fill="#2f8f2a"/>
+    <rect x="44" y="120" width="232" height="112" rx="6" fill="#f1e6cf"/>
+    <path d="M30 126 L160 34 L290 126 Z" fill="#bfe3e8"/>
+    <path d="M95 80 L95 126 M160 34 L160 126 M225 80 L225 126" fill="none" stroke-width="5"/>
+    <path d="M62 101 L258 101" fill="none" stroke-width="5"/>
+    <rect x="138" y="160" width="44" height="72" rx="4" fill="#8a5a2b"/>
+    <rect x="66" y="148" width="48" height="40" rx="3" fill="#bfe3e8"/>
+    <rect x="206" y="148" width="48" height="40" rx="3" fill="#bfe3e8"/>
+    <path d="M90 148 L90 188 M230 148 L230 188" fill="none" stroke-width="4"/>
+  </g>
+  <!-- egg on a leaf: the center's role of hatching collected eggs (XLSX E2) -->
+  <g stroke="#1b1b1b" stroke-width="5" stroke-linejoin="round">
+    <path d="M128 72 Q160 40 196 66 Q160 100 128 72 Z" fill="#5fb04a"/>
+    <ellipse cx="162" cy="62" rx="13" ry="17" fill="#e7dec3"/>
+  </g>
+</svg>

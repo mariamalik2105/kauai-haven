@@ -55,7 +55,14 @@ describe('board data', () => {
     for (const a of TILE_IDS) for (const b of ADJACENCY[a]) expect(ADJACENCY[b]).toContain(a);
     const seen = new Set([1]);
     const stack = [1];
-    while (stack.length) for (const n of ADJACENCY[stack.pop()!]) if (!seen.has(n)) (seen.add(n), stack.push(n));
+    while (stack.length) {
+      for (const n of ADJACENCY[stack.pop()!]) {
+        if (!seen.has(n)) {
+          seen.add(n);
+          stack.push(n);
+        }
+      }
+    }
     expect(seen.size).toBe(24);
   });
 });
