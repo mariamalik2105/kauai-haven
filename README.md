@@ -40,6 +40,6 @@ npm run build
 Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Credits
-Project leads Eliane Bettocchi and Evan Torner · Art & Assets Grace Mangiacarne, Julia Semple, Brooke Stephenson · Programming Maria Malik · Mechanics & Systems Carter James · Writing Zach Shultz, Elise Meyer · Cultural Research & Outreach Farangiz Khabibullaeva, Swastik Sapkota.
+Project leads: Eliane Bettocchi and Evan Torner · Art & Assets: Grace Mangiacarne, Julia Semple, Brooke Stephenson · Programming: Maria Malik · Mechanics & Systems: Carter James · Writing: Zach Shultz, Elise Meyer · Cultural Research & Outreach: Farangiz Khabibullaeva, Swastik Sapkota.
 
 Fonts: Comfortaa and Fraunces (SIL OFL). Audio is synthesized in the browser; see [docs/AUDIO_MANIFEST.md](docs/AUDIO_MANIFEST.md).
