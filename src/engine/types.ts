@@ -40,6 +40,8 @@ export interface TurnFlags {
   acted: boolean;
   /** Locals: the piece moved this turn (actions happen where it lands). */
   pieceId: string | null;
+  /** Which one-per-turn action was taken (Birds nest/egg, Locals repel/restore/collect). Optional: older saves lack it. */
+  actedWith?: 'nest' | 'egg' | 'repel' | 'restore' | 'collect' | null;
   bought: boolean;
   sprayed: boolean;
   visited: boolean;

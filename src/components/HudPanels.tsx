@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, ChevronDown, ChevronUp, Home, Settings as SettingsIcon } from 'lucide-react';
-import { useGame } from '../store/gameStore';
 import { RULES, ATTRACTIONS } from '../engine/config';
-import { activeFaction, contestedStructures, isHumanOccupied } from '../engine/game';
+import { activeFaction } from '../engine/game';
 import type { FactionId, GameState, TileId } from '../engine/types';
-import { TILE_INFO, tileTitle } from '../data/tiles';
+import { TILE_INFO } from '../data/tiles';
 import { FACTION_STORIES } from '../data/narrative';
 import { FACTION_COLOR } from '../styles/theme';
 import { asset } from './uiUtils';
@@ -27,8 +26,8 @@ export function TopBar({ game, onHelp, onSettings, onMenu }: { game: GameState; 
       </div>
       <div className="spacer" />
       <div className="tools">
-        <button className="icon-btn" onClick={onHelp} aria-label="Rules reference" title="Rules reference">
-          <BookOpen size={20} />
+        <button className="btn help-btn" onClick={onHelp} aria-label="Help: how to play this turn (H)" title="Help: how to play (H)">
+          <BookOpen size={18} /> Help
         </button>
         <button className="icon-btn" onClick={onSettings} aria-label="Settings" title="Settings">
           <SettingsIcon size={20} />
@@ -63,31 +62,7 @@ function ScoreChip({ f, game, active }: { f: FactionId; game: GameState; active:
   );
 }
 
-export function TileInspector({ game }: { game: GameState }) {
-  const hover = useGame((s) => s.hoverTile);
-  const selected = useGame((s) => s.selectedTile);
-  const id = hover ?? selected;
-  if (id == null) {
-    return (
-      <aside className="paper inspector" aria-live="polite">
-        <span className="num">The island</span>
-        <h3>Hover a tile</h3>
-        <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-soft)' }}>
-          Point at any numbered region to see what is there. Drag to pan, scroll to zoom.
-        </p>
-      </aside>
-    );
-  }
-  return (
-    <aside className="paper inspector" aria-live="polite">
-      <span className="num">Tile {id}</span>
-      <h3>{tileTitle(id)}</h3>
-      <TileFacts game={game} id={id} />
-    </aside>
-  );
-}
-
-function TileFacts({ game, id }: { game: GameState; id: TileId }) {
+export function TileFacts({ game, id }: { game: GameState; id: TileId }) {
   const t = game.tiles[id];
   const info = TILE_INFO[id];
   const items: { icon?: string; dot?: string; text: string }[] = [];
@@ -108,11 +83,6 @@ function TileFacts({ game, id }: { game: GameState; id: TileId }) {
   const locals = game.locals.pieces.filter((p) => p.tile === id);
   if (locals.length) items.push({ icon: 'assets/characters/locals.png', text: `${locals.length} Locals piece${locals.length > 1 ? 's' : ''}` });
   if (game.tourists.tile === id) items.push({ icon: 'assets/characters/tourist.png', text: 'The Tourists are here' });
-  if (game.status === 'playing' && activeFaction(game) === 'birds' && isHumanOccupied(game, id)) items.push({ dot: FACTION_COLOR.tourists, text: 'Closed to Birds (occupied by humans)' });
-  if (game.status === 'playing' && activeFaction(game) === 'corpteva' && !t.factory && id !== RULES.corpteva.startTile) {
-    const c = contestedStructures(game, id);
-    if (c.length) items.push({ dot: FACTION_COLOR.locals, text: `A factory here would be challenged by the Locals (${c.map(tileTitle).join(', ')})` });
-  }
   if (!items.length) items.push({ dot: '#9bbf7a', text: 'Open land' });
   return (
     <ul className="facts">
@@ -127,7 +97,7 @@ function TileFacts({ game, id }: { game: GameState; id: TileId }) {
 }
 
 export function Chronicle({ game }: { game: GameState }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -136,7 +106,10 @@ export function Chronicle({ game }: { game: GameState }) {
   return (
     <section className="paper chronicle" aria-label="Chronicle of events">
       <header>
-        <span>Chronicle</span>
+        <span>
+          Chronicle
+          {!open && game.log.length > 0 && <small className="chronicle-last">{game.log[game.log.length - 1].text}</small>}
+        </span>
         <button className="btn ghost small" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? 'Collapse chronicle' : 'Expand chronicle'}>
           {open ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
         </button>

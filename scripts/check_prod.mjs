@@ -14,7 +14,7 @@ await page.getByRole('button', { name: /Begin on Kaua/ }).click();
 await page.getByRole('button', { name: /Begin turn/ }).click();
 await page.waitForTimeout(2500);
 await page.screenshot({ path: 'docs/extracted/shots/30-prod-game.png' });
-await page.getByRole('button', { name: /Build a factory/ }).click();
+await page.getByRole('button', { name: /Build your second factory/ }).click();
 await page.getByText(/Choose a lit tile by name/).click();
 await page.waitForTimeout(300);
 await page.screenshot({ path: 'docs/extracted/shots/31-prod-picker.png' });

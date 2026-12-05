@@ -1,16 +1,20 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Minus, Plus } from 'lucide-react';
 import { ActionDock } from '../components/ActionDock';
-import { Chronicle, TileInspector, TopBar } from '../components/HudPanels';
+import { Chronicle, TopBar } from '../components/HudPanels';
+import { FeedbackCallout, HoverCard, PromptBanner } from '../components/BoardOverlays';
 import { SettingsPanel } from '../components/SettingsPanel';
 import { Die, Modal } from '../components/ui';
 import { asset, click, possessive } from '../components/uiUtils';
-import { RulesReference } from './HowToPlayScreen';
+import { RulesReference, TurnHelp } from './HowToPlayScreen';
 import { useGame } from '../store/gameStore';
 import { useSettings } from '../store/settingsStore';
 import { activeFaction, contestedStructures, currentFactoryCost } from '../engine/game';
 import type { FactionId, GameEvent, GameState } from '../engine/types';
-import { FACTION_STORIES, NARRATOR } from '../data/narrative';
+import { FACTION_STORIES } from '../data/narrative';
+import { ADJACENCY, TILE_IDS } from '../data/tiles';
+import { FACTION_FACTS } from '../data/factionFacts';
+import { turnGuide } from '../engine/guidance';
 import { FACTION_COLOR } from '../styles/theme';
 import { tileTitle } from '../data/tiles';
 import { audio } from '../audio/AudioManager';
@@ -27,17 +31,23 @@ export function GameScreen() {
   const recenter = useGame((s) => s.recenter);
   const zoom = useGame((s) => s.zoom);
 
-  // keyboard: +/- zoom, 0 recenter
+  const cancelSelection = useGame((s) => s.cancelSelection);
+
+  // keyboard: +/- zoom, 0 recenter, Esc cancels the current selection, H opens help
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      const dialogOpen = !!document.querySelector('.overlay');
+      if (e.key === 'Escape' && !dialogOpen) cancelSelection();
+      if (dialogOpen) return;
       if (e.key === '+' || e.key === '=') zoom(0.15);
       if (e.key === '-') zoom(-0.15);
       if (e.key === '0') recenter();
+      if (e.key === 'h' || e.key === 'H' || e.key === '?') setHelp(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [zoom, recenter]);
+  }, [zoom, recenter, cancelSelection]);
 
   if (!game) return null;
   return (
@@ -48,7 +58,7 @@ export function GameScreen() {
       <div className="hud">
         <TopBar game={game} onHelp={() => setHelp(true)} onSettings={() => setSettings(true)} onMenu={() => setLeaving(true)} />
         {game.status === 'playing' && <ActionDock game={game} />}
-        <TileInspector game={game} />
+        <PromptBanner game={game} />
         <Chronicle game={game} />
         <div className="zoom-ctl">
           <button className="icon-btn" onClick={() => zoom(0.2)} aria-label="Zoom in" title="Zoom in (+)">
@@ -61,16 +71,17 @@ export function GameScreen() {
             <Crosshair size={20} />
           </button>
         </div>
-        <Coach game={game} />
       </div>
+      <HoverCard game={game} />
+      <FeedbackCallout />
       <TurnCues game={game} />
-      <FactoryConfirm game={game} />
+      <PendingConfirm game={game} />
       <DiceChallenge game={game} />
       <TurnCard game={game} />
-      <ToastView />
       {help && (
-        <Modal title="Rules reference" onClose={() => setHelp(false)} className="wide-modal" labelledBy="rules-ref">
-          <RulesReference compact />
+        <Modal title="How to play" onClose={() => setHelp(false)} className="wide-modal" labelledBy="rules-ref">
+          {game.status === 'playing' && <TurnHelp game={game} />}
+          <RulesReference compact focus={game.status === 'playing' ? activeFaction(game) : undefined} />
         </Modal>
       )}
       {settings && <SettingsPanel onClose={() => setSettings(false)} />}
@@ -170,6 +181,11 @@ function TurnCard({ game }: { game: GameState }) {
               ))}
             </div>
           )}
+          <p className="turn-card-goal">
+            <b>Goal:</b> {FACTION_FACTS[f].goal}
+            <br />
+            <b>This turn:</b> {turnGuide(game).headline}
+          </p>
           <p style={{ margin: 0, color: 'var(--ink-soft)' }}>Pass the device to the {story.name} player.</p>
           <button
             className="btn faction"
@@ -188,48 +204,50 @@ function TurnCard({ game }: { game: GameState }) {
   );
 }
 
-/** Waiʻaleʻale and the faction speak the writing team's round-1/round-2 lines. */
-function Coach({ game }: { game: GameState }) {
-  const guided = useSettings((s) => s.guided);
-  const turnCard = useGame((s) => s.turnCard);
-  const cardsOn = useSettings((s) => s.turnCards);
-  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
-  const [introSeen, setIntroSeen] = useState(game.round > 1 || game.log.length > 2);
-  if (!guided || game.status !== 'playing' || game.round > 2 || (turnCard && cardsOn)) return null;
-  const f = activeFaction(game);
-  const key = `${game.round}-${f}`;
-  if (dismissed.has(key)) return null;
-  const story = FACTION_STORIES[f];
-  const showIntro = !introSeen && game.round === 1 && f === 'corpteva';
-  const text = showIntro ? NARRATOR.intro : game.round === 1 ? story.firstTurn : story.secondTurn;
-  const close = () => {
-    if (showIntro) setIntroSeen(true);
-    else setDismissed(new Set([...dismissed, key]));
-  };
-  return (
-    <section className="paper coach" aria-label="Guidance" aria-live="polite">
-      <div className="speech">
-        <img src={asset(showIntro ? 'assets/characters/volcano.png' : story.art)} alt="" />
-        <div className="bubble">
-          <span className="who">{showIntro ? NARRATOR.name : story.name}</span>
-          {text}
-        </div>
-      </div>
-      <div className="coach-actions">
-        <span>{showIntro ? 'Welcome to Kauaʻi' : `Round ${game.round} guidance`}</span>
-        <button className="btn small" onClick={close}>
-          {showIntro ? 'Thank you' : 'Got it'}
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function FactoryConfirm({ game }: { game: GameState }) {
-  const tile = useGame((s) => s.pendingFactory);
-  const confirm = useGame((s) => s.confirmFactory);
-  const cancel = useGame((s) => s.cancelFactory);
-  if (tile == null) return null;
+/** Confirmation for costly or irreversible choices: factory sites and farm-destroying sprays. */
+function PendingConfirm({ game }: { game: GameState }) {
+  const pending = useGame((s) => s.pending);
+  const confirm = useGame((s) => s.confirmPending);
+  const cancel = useGame((s) => s.cancelPending);
+  if (!pending || !('tile' in pending)) return null;
+  const tile = pending.tile;
+  if (pending.type === 'TOURIST_SPRAY') {
+    const farms = TILE_IDS.filter((id) => game.tiles[id].structure === 'farm' && (id === tile || ADJACENCY[tile].includes(id)));
+    return (
+      <Modal
+        title={`Spray pesticide at ${tileTitle(tile)}?`}
+        onClose={cancel}
+        labelledBy="spray-confirm"
+        actions={
+          <>
+            <button className="btn" onClick={cancel} autoFocus>
+              Choose another tile
+            </button>
+            <button className="btn faction" style={{ ['--c' as string]: FACTION_COLOR.tourists }} onClick={confirm}>
+              Spray anyway
+            </button>
+          </>
+        }
+      >
+        <ul className="facts" style={{ marginTop: 10 }}>
+          <li>
+            <img src={asset('assets/ui/pesticide.png')} alt="" /> Uses 1 pesticide and clears the vermin here.
+          </li>
+          <li>
+            <img src={asset('assets/structures/farm.png')} alt="" />
+            <span>
+              Pesticide destroys the {farms.map(tileTitle).join(' and ')} farm{farms.length > 1 ? 's' : ''} on or beside this tile. The Locals lose{' '}
+              {farms.length > 1 ? 'those pieces' : 'that piece'}.
+            </span>
+          </li>
+          <li>
+            <img src={asset('assets/birds/bird.png')} alt="" /> Birds cannot land here until the Locals restore it.
+          </li>
+        </ul>
+      </Modal>
+    );
+  }
+  if (pending.type !== 'CORP_BUILD_FACTORY') return null;
   const contested = contestedStructures(game, tile);
   const cost = currentFactoryCost(game);
   const t = game.tiles[tile];
@@ -255,7 +273,7 @@ function FactoryConfirm({ game }: { game: GameState }) {
     >
       <ul className="facts" style={{ marginTop: 10 }}>
         <li>
-          <img src={asset('assets/ui/coins.png')} alt="" /> Cost: {cost === 0 ? 'free' : `${cost} coins`} · Reward: +3 VP
+          <img src={asset('assets/ui/coins.png')} alt="" /> Cost: {cost === 0 ? 'free' : `${cost} coins (you have ${game.corpteva.coins})`} · Reward: +3 VP
         </li>
         {losses.length > 0 && (
           <li>
@@ -340,22 +358,5 @@ function DiceChallenge({ game }: { game: GameState }) {
         </p>
       )}
     </Modal>
-  );
-}
-
-function ToastView() {
-  const toast = useGame((s) => s.toast);
-  const [hiddenId, setHiddenId] = useState<number | null>(null);
-  useEffect(() => {
-    if (!toast) return;
-    if (toast.tone === 'warn') audio.sfx('error');
-    const t = setTimeout(() => setHiddenId(toast.id), 3200);
-    return () => clearTimeout(t);
-  }, [toast]);
-  if (!toast || hiddenId === toast.id) return null;
-  return (
-    <div className={`paper toast ${toast.tone}`} role="status">
-      {toast.text}
-    </div>
   );
 }

@@ -7,14 +7,16 @@ A four-player asymmetrical digital board game set on the island of Kauaʻi, made
 npm install
 npm run dev
 ```
-Open the printed URL, press any key, choose **New game**, and pass the device between the four players. First-time players can leave *Waiʻaleʻale's guidance* on for rounds 1–2.
+Open the printed URL, press any key, choose **New game**, and pass the device between the four players. The panel on the left always says what to do next; lit tiles are the ones you can choose, and hovering any tile shows what a click would do. **Help** (or `H`) explains the current turn for the active faction.
 
 ### Controls
 | Action | Mouse | Keyboard |
 |---|---|---|
 | Act on a lit tile | Click it | Action panel → "Choose a lit tile by name" |
+| Cancel a selection (piece, spray, pending choice) | Cancel button above the board | `Esc` |
+| Help for the current turn | Help button | `H` |
 | Pan / zoom | Drag / scroll wheel or the ± buttons | `+` `-`, `0` shows the whole island |
-| Inspect a tile | Hover | Focus a tile name in the picker |
+| Inspect a tile | Hover (or click when no board action is pending) | Focus a tile name in the picker |
 | Continue a hand-over card | Begin turn | `Enter` / `Space` |
 
 ## Factions
@@ -33,7 +35,8 @@ Full rules: in-game **How to play**, or [docs/GAME_SPECIFICATION.md](docs/GAME_S
 - `scripts/` — Python asset pipeline and Edge-based browser checks.
 
 ```powershell
-npm test         # 40 engine tests
+npm test         # engine + guidance/interaction tests
+node scripts/ux_audit.mjs   # with `npx vite --port 5199` running: real-click interaction audit
 npm run lint
 npm run build
 ```

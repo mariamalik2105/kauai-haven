@@ -4,12 +4,49 @@ import { RULES } from '../engine/config';
 import { FACTION_FACTS } from '../data/factionFacts';
 import { FACTION_STORIES, VERMIN_STORY } from '../data/narrative';
 import { FACTION_COLOR } from '../styles/theme';
-import type { FactionId } from '../engine/types';
+import type { FactionId, GameState } from '../engine/types';
+import { activeFaction } from '../engine/game';
+import { turnGuide } from '../engine/guidance';
 import { asset } from '../components/uiUtils';
 
 const ORDER: FactionId[] = ['birds', 'locals', 'corpteva', 'tourists'];
 
-export function RulesReference({ compact = false }: { compact?: boolean }) {
+/** "Your turn right now": the live turn guide, shown at the top of in-game Help. */
+export function TurnHelp({ game }: { game: GameState }) {
+  const spraying = useGame((s) => s.spraying);
+  const selectedPiece = useGame((s) => s.selectedPiece);
+  const f = activeFaction(game);
+  const guide = turnGuide(game, { spraying, selectedPiece });
+  return (
+    <section className="rule-card turn-help" style={{ ['--c' as string]: FACTION_COLOR[f] }}>
+      <h3>
+        <img src={asset(FACTION_STORIES[f].art)} alt="" />
+        {game.players[f].name}: your turn right now
+      </h3>
+      <p style={{ margin: '8px 0 4px', fontWeight: 700 }}>{guide.headline}</p>
+      {guide.detail && <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-soft)' }}>{guide.detail}</p>}
+      <ul className="turn-steps">
+        {guide.steps.map((st) => (
+          <li key={st.id} className={st.status}>
+            <b>{st.label}</b> — {st.status === 'done' ? 'done this turn.' : st.status === 'blocked' ? `not available. ${st.reason}` : st.required ? 'required.' : 'optional.'}{' '}
+            {st.status === 'todo' && <span>{st.effect}</span>}
+          </li>
+        ))}
+        <li className={guide.canEnd ? 'todo' : 'blocked'}>
+          <b>End turn</b> — {guide.endNote}
+        </li>
+      </ul>
+      <p className="tag" style={{ marginTop: 10 }}>Controls</p>
+      <ul>
+        <li>Lit tiles are the ones you can choose. Hover a tile to see what clicking it would do; click to act.</li>
+        <li>Esc cancels a selection. Drag to pan, scroll or + / − to zoom, 0 to see the whole island. H opens this help.</li>
+      </ul>
+    </section>
+  );
+}
+
+export function RulesReference({ compact = false, focus }: { compact?: boolean; focus?: FactionId }) {
+  const order = focus ? [focus, ...ORDER.filter((f) => f !== focus)] : ORDER;
   return (
     <div className="howto">
       <section className={compact ? '' : 'paper'}>
@@ -27,10 +64,10 @@ export function RulesReference({ compact = false }: { compact?: boolean }) {
         </ul>
       </section>
       <div className="cols">
-        {ORDER.map((f) => {
+        {order.map((f) => {
           const facts = FACTION_FACTS[f];
           return (
-            <section key={f} className="paper rule-card" style={{ ['--c' as string]: FACTION_COLOR[f] }}>
+            <section key={f} className={`paper rule-card ${f === focus ? 'focus' : ''}`} style={{ ['--c' as string]: FACTION_COLOR[f] }}>
               <h3>
                 <img src={asset(FACTION_STORIES[f].art)} alt="" />
                 {FACTION_STORIES[f].name}

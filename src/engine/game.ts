@@ -33,6 +33,7 @@ const freshTurn = (): TurnFlags => ({
   moved: false,
   acted: false,
   pieceId: null,
+  actedWith: null,
   bought: false,
   sprayed: false,
   visited: false,
@@ -282,9 +283,12 @@ export function validate(state: GameState, action: GameAction): string | null {
       const t = state.tiles[action.tile];
       if (!t) return 'That is not a tile.';
       if (state.birds.tile === action.tile) return 'The Birds are already here.';
-      if (isHumanOccupied(state, action.tile))
-        return t.factory ? 'Birds cannot fly onto a factory.' : 'Birds cannot fly to a space occupied by humans.';
-      if (RULES.pesticide.blocksBirds && t.pesticide) return 'This tile is poisoned with pesticide until the Locals restore it.';
+      if (isHumanOccupied(state, action.tile)) {
+        if (RULES.birds.factoriesBlockFlight && t.factory) return 'Birds cannot fly onto a factory.';
+        const who = state.tourists.tile === action.tile ? 'the Tourists are' : 'a Locals piece is';
+        return `Birds cannot fly to a space occupied by humans — ${who} at ${tileTitle(action.tile)}.`;
+      }
+      if (RULES.pesticide.blocksBirds && t.pesticide) return `${tileTitle(action.tile)} is poisoned with pesticide until the Locals restore it.`;
       return null;
     }
     case 'BIRD_BUILD_NEST': {
@@ -314,7 +318,9 @@ export function validate(state: GameState, action: GameAction): string | null {
       const piece = state.locals.pieces.find((p) => p.id === action.pieceId);
       if (!piece) return 'That piece is no longer on the board.';
       if (!state.tiles[action.tile]) return 'That is not a tile.';
-      if (!isAdjacent(piece.tile, action.tile)) return 'Locals move one tile at a time, to an adjacent tile.';
+      if (piece.tile === action.tile) return 'That piece is already here. Choose a neighbouring tile.';
+      if (!isAdjacent(piece.tile, action.tile))
+        return `${tileTitle(action.tile)} is not next to this piece at ${tileTitle(piece.tile)}. Locals move one tile at a time, to an adjacent tile.`;
       return null;
     }
     case 'LOCALS_REPEL':
@@ -327,11 +333,11 @@ export function validate(state: GameState, action: GameAction): string | null {
       const piece = state.locals.pieces.find((p) => p.id === turn.pieceId) ?? null;
       if (!piece) return 'Move a piece first; it acts where it lands.';
       const t = state.tiles[piece.tile];
-      if (action.type === 'LOCALS_REPEL' && !t.vermin) return 'There are no vermin here to repel.';
-      if (action.type === 'LOCALS_RESTORE' && !t.pesticide) return 'This tile has not been harmed by pesticide.';
+      if (action.type === 'LOCALS_REPEL' && !t.vermin) return `There are no vermin at ${tileTitle(t.id)} to repel.`;
+      if (action.type === 'LOCALS_RESTORE' && !t.pesticide) return `${tileTitle(t.id)} has not been harmed by pesticide.`;
       if (action.type === 'LOCALS_COLLECT_EGG') {
         if (!researchCenterStanding(state)) return 'Without the research center, eggs can no longer be collected.';
-        if (!t.egg) return 'There is no egg here to collect.';
+        if (!t.egg) return `There is no egg at ${tileTitle(t.id)} to collect.`;
       }
       return null;
     }
@@ -343,9 +349,9 @@ export function validate(state: GameState, action: GameAction): string | null {
       if (!t) return 'That is not a tile.';
       if (action.tile === RULES.corpteva.startTile) return 'Nothing else can be built on the original factory tile.';
       if (t.factory) return 'There is already a factory here.';
-      if (state.locals.pieces.some((p) => p.tile === action.tile)) return 'A Locals piece is standing here.';
-      if (state.tourists.tile === action.tile) return 'The Tourists are standing here.';
-      if (state.birds.tile === action.tile) return 'The Birds are here.';
+      if (state.locals.pieces.some((p) => p.tile === action.tile)) return 'A Locals piece is standing here, so no factory can go up.';
+      if (state.tourists.tile === action.tile) return 'The Tourists are standing here, so no factory can go up.';
+      if (state.birds.tile === action.tile) return 'The Birds are here, so no factory can go up.';
       const cost = currentFactoryCost(state);
       if (state.corpteva.coins < cost) return `A factory costs ${cost} coins; Corpteva has ${state.corpteva.coins}.`;
       return null;
@@ -354,7 +360,7 @@ export function validate(state: GameState, action: GameAction): string | null {
       const e = need('corpteva');
       if (e) return e;
       if (turn.sold >= RULES.corpteva.marketSalesPerTurn) return 'Corpteva has already sold to the market this turn.';
-      if (state.corpteva.pesticide < 1) return 'No pesticide in stock.';
+      if (state.corpteva.pesticide < 1) return 'No pesticide in stock to sell.';
       if (state.corpteva.marketPrice <= 0) return 'The market will not pay anything right now.';
       return null;
     }
@@ -363,19 +369,20 @@ export function validate(state: GameState, action: GameAction): string | null {
       if (e) return e;
       if (turn.bought) return 'The Tourists have already been offered pesticide this turn.';
       if (state.corpteva.pesticide < 1) return 'Corpteva has no pesticide to sell.';
-      if (state.tourists.coins < RULES.tourists.pesticidePrice) return 'Not enough coins.';
+      if (state.tourists.coins < RULES.tourists.pesticidePrice)
+        return `Pesticide costs ${RULES.tourists.pesticidePrice} coin; the Tourists have ${state.tourists.coins}.`;
       return null;
     }
     case 'TOURIST_SPRAY': {
       const e = need('tourists');
       if (e) return e;
       if (turn.sprayed) return 'The Tourists have already sprayed this turn.';
-      if (state.tourists.pesticide < 1) return 'The Tourists have no pesticide.';
+      if (state.tourists.pesticide < 1) return 'The Tourists have no pesticide. Buy some from Corpteva first.';
       const t = state.tiles[action.tile];
       if (!t) return 'That is not a tile.';
       if (action.tile !== state.tourists.tile && !isAdjacent(state.tourists.tile, action.tile))
-        return 'Pesticide can only be sprayed here or on an adjacent tile.';
-      if (!t.vermin) return 'There are no vermin there.';
+        return `${tileTitle(action.tile)} is too far away. Pesticide can only be sprayed here or on an adjacent tile.`;
+      if (!t.vermin) return `There are no vermin at ${tileTitle(action.tile)} to spray.`;
       return null;
     }
     case 'TOURIST_MOVE': {
@@ -384,8 +391,10 @@ export function validate(state: GameState, action: GameAction): string | null {
       if (turn.moved) return 'The Tourists have already travelled this turn.';
       const t = state.tiles[action.tile];
       if (!t) return 'That is not a tile.';
-      if (!isAdjacent(state.tourists.tile, action.tile)) return 'Tourists travel one tile at a time, to an adjacent tile.';
-      if (t.vermin) return 'Tourists cannot visit tiles overrun by vermin.';
+      if (state.tourists.tile === action.tile) return 'The Tourists are already here.';
+      if (!isAdjacent(state.tourists.tile, action.tile))
+        return `${tileTitle(action.tile)} is not next to ${tileTitle(state.tourists.tile)}. Tourists travel one tile at a time, to an adjacent tile.`;
+      if (t.vermin) return `Tourists cannot visit tiles overrun by vermin, and ${tileTitle(action.tile)} has vermin.`;
       return null;
     }
     case 'TOURIST_VISIT': {
@@ -395,7 +404,7 @@ export function validate(state: GameState, action: GameAction): string | null {
       const here = state.tourists.tile;
       const a = ATTRACTIONS[here];
       if (!a) return 'There is no attraction to visit here.';
-      if (state.tourists.visited.includes(here)) return 'Each attraction only counts once.';
+      if (state.tourists.visited.includes(here)) return `The Tourists have already visited ${tileTitle(here)}. Each attraction only counts once.`;
       if (state.tiles[here].vermin) return 'Vermin have overrun this attraction.';
       if (state.tourists.coins < a.cost) return `Entry costs ${a.cost} coins; the Tourists have ${state.tourists.coins}.`;
       return null;
@@ -434,6 +443,7 @@ export function applyAction(prev: GameState, action: GameAction): ActionResult {
       const id = state.birds.tile!;
       state.tiles[id].nest = true;
       state.turn.acted = true;
+      state.turn.actedWith = 'nest';
       events.push({ kind: 'nest-built', tile: id });
       log(state, 'birds', `The Birds build a nest at ${tileTitle(id)}.`);
       break;
@@ -442,6 +452,7 @@ export function applyAction(prev: GameState, action: GameAction): ActionResult {
       const id = state.birds.tile!;
       state.tiles[id].egg = { turnsLeft: RULES.birds.eggTurnsToHatch };
       state.turn.acted = true;
+      state.turn.actedWith = 'egg';
       events.push({ kind: 'egg-laid', tile: id });
       log(state, 'birds', `An egg is laid at ${tileTitle(id)}. It hatches in ${RULES.birds.eggTurnsToHatch} turns.`);
       break;
@@ -462,6 +473,7 @@ export function applyAction(prev: GameState, action: GameAction): ActionResult {
       t.vermin = false;
       t.repellent = RULES.locals.repellentRounds;
       state.turn.acted = true;
+      state.turn.actedWith = 'repel';
       events.push({ kind: 'repelled', tile: t.id });
       addVP(state, events, 'locals', RULES.locals.vpRepel, 'Repelled vermin');
       log(state, 'locals', `The Locals repel vermin at ${tileTitle(t.id)}.`);
@@ -472,6 +484,7 @@ export function applyAction(prev: GameState, action: GameAction): ActionResult {
       const t = state.tiles[piece.tile];
       t.pesticide = false;
       state.turn.acted = true;
+      state.turn.actedWith = 'restore';
       events.push({ kind: 'restored', tile: t.id });
       addVP(state, events, 'locals', RULES.locals.vpRestore, 'Restored a tile');
       log(state, 'locals', `The Locals restore ${tileTitle(t.id)} after pesticide.`);
@@ -482,6 +495,7 @@ export function applyAction(prev: GameState, action: GameAction): ActionResult {
       const t = state.tiles[piece.tile];
       t.egg = null;
       state.turn.acted = true;
+      state.turn.actedWith = 'collect';
       events.push({ kind: 'egg-collected', tile: t.id });
       addVP(state, events, 'locals', RULES.locals.vpCollectEgg, 'Collected an egg');
       log(state, 'locals', `The Locals carry an egg from ${tileTitle(t.id)} to the research center.`);

@@ -1,33 +1,48 @@
 /**
  * Application store: owns the authoritative GameState (produced only by the engine)
  * plus transient UI selection. Phaser and React both read from here.
+ *
+ * Interaction contract: every board click and every action-panel press produces either a
+ * game-state change or a visible explanation (`feedback`). Rejected attempts never touch GameState.
  */
 import { create } from 'zustand';
-import { activeFaction, applyAction, createGame, legalTargets, validate } from '../engine/game';
+import { activeFaction, applyAction, createGame, validate } from '../engine/game';
+import { turnGuide, type UiSelection } from '../engine/guidance';
 import type { FactionId, GameAction, GameState, TileId } from '../engine/types';
 import { SAVE_KEY, deserialize, serialize } from '../engine/save';
+import { resolveTileClick } from './interaction';
 
 export type Screen = 'title' | 'menu' | 'setup' | 'story' | 'howto' | 'game' | 'results' | 'credits';
-export type Mode = 'default' | 'build' | 'spray';
 
-export interface Toast {
+export interface Feedback {
   id: number;
+  tone: 'ok' | 'warn' | 'info';
   text: string;
-  tone: 'info' | 'warn';
+  hint?: string | null;
+  /** Screen position of the click that caused it (board clicks); absent for panel actions. */
+  at?: { x: number; y: number } | null;
 }
 
 interface GameStore {
   screen: Screen;
   game: GameState | null;
-  mode: Mode;
-  selectedTile: TileId | null;
-  hoverTile: TileId | null;
+  /** Tourists: Spray pesticide chosen, waiting for a target tile. */
+  spraying: boolean;
   selectedPiece: string | null;
-  pendingFactory: TileId | null;
-  toast: Toast | null;
+  hoverTile: TileId | null;
+  /** Last pointer position over the board (screen px), for the hover card. */
+  pointer: { x: number; y: number } | null;
+  /** Action awaiting the player's confirmation (factory site, farm-destroying spray). */
+  pending: GameAction | null;
+  feedback: Feedback | null;
+  /** Ask the board to flash a tile (rejected click) — seq bumps each time. */
+  flash: { seq: number; tile: TileId | null; tone: 'warn' | 'ok' };
+  /** Ask the board to pulse the current legal targets strongly. */
+  nudgeSeq: number;
   /** Faction whose hand-over card is showing (null = none). */
   turnCard: FactionId | null;
-  /** Bumped to ask the board to re-centre the camera. */
+  /** Writers' tutorial lines already acknowledged in this game. */
+  narrationHeard: string[];
   recenterSeq: number;
   zoomRequest: { seq: number; delta: number };
 
@@ -35,20 +50,27 @@ interface GameStore {
   newGame: (names: Partial<Record<FactionId, string>>, seed?: number) => void;
   continueGame: () => boolean;
   hasSave: () => boolean;
-  dispatch: (action: GameAction) => boolean;
-  clickTile: (tile: TileId) => void;
-  setHover: (tile: TileId | null) => void;
-  setMode: (mode: Mode) => void;
+  /** Apply an action; on rejection show the engine's reason. Returns success. */
+  dispatch: (action: GameAction, at?: Feedback['at']) => boolean;
+  clickTile: (tile: TileId, at?: Feedback['at']) => void;
+  setHover: (tile: TileId | null, pointer?: { x: number; y: number } | null) => void;
+  setSpraying: (on: boolean) => void;
   selectPiece: (id: string | null) => void;
-  confirmFactory: () => void;
-  cancelFactory: () => void;
+  confirmPending: () => void;
+  cancelPending: () => void;
+  /** Esc / Cancel: undo the most recent uncommitted selection. Returns true if something was cancelled. */
+  cancelSelection: () => boolean;
+  /** Draw attention to the board's lit tiles (used by board-step action cards). */
+  nudgeBoard: (text: string) => void;
   dismissTurnCard: () => void;
-  notify: (text: string, tone?: Toast['tone']) => void;
+  markNarrationHeard: (id: string) => void;
+  notify: (text: string, tone?: Feedback['tone'], hint?: string | null, at?: Feedback['at']) => void;
+  clearFeedback: () => void;
   recenter: () => void;
   zoom: (delta: number) => void;
 }
 
-let toastId = 0;
+let feedbackId = 0;
 
 function save(game: GameState) {
   try {
@@ -59,16 +81,25 @@ function save(game: GameState) {
   }
 }
 
+const clearUi = { spraying: false, selectedPiece: null, pending: null, hoverTile: null } as const;
+
+export function uiSelection(s: Pick<GameStore, 'spraying' | 'selectedPiece'>): UiSelection {
+  return { spraying: s.spraying, selectedPiece: s.selectedPiece };
+}
+
 export const useGame = create<GameStore>()((set, get) => ({
   screen: 'title',
   game: null,
-  mode: 'default',
-  selectedTile: null,
-  hoverTile: null,
+  spraying: false,
   selectedPiece: null,
-  pendingFactory: null,
-  toast: null,
+  hoverTile: null,
+  pointer: null,
+  pending: null,
+  feedback: null,
+  flash: { seq: 0, tile: null, tone: 'warn' },
+  nudgeSeq: 0,
   turnCard: null,
+  narrationHeard: [],
   recenterSeq: 0,
   zoomRequest: { seq: 0, delta: 0 },
 
@@ -77,15 +108,7 @@ export const useGame = create<GameStore>()((set, get) => ({
   newGame: (names, seed) => {
     const game = createGame({ names, seed });
     save(game);
-    set({
-      game,
-      screen: 'game',
-      mode: 'default',
-      selectedTile: null,
-      selectedPiece: null,
-      pendingFactory: null,
-      turnCard: activeFaction(game),
-    });
+    set({ game, screen: 'game', ...clearUi, feedback: null, narrationHeard: [], turnCard: activeFaction(game) });
   },
 
   hasSave: () => {
@@ -104,103 +127,141 @@ export const useGame = create<GameStore>()((set, get) => ({
       game = null;
     }
     if (!game) return false;
-    set({ game, screen: 'game', mode: 'default', selectedTile: null, selectedPiece: null, turnCard: activeFaction(game) });
+    // A resumed game past its opening does not replay Waiʻaleʻale's welcome.
+    const heard = game.round > 1 || game.log.length > 2 ? ['intro'] : [];
+    set({ game, screen: 'game', ...clearUi, feedback: null, narrationHeard: heard, turnCard: activeFaction(game) });
     return true;
   },
 
-  dispatch: (action) => {
+  dispatch: (action, at) => {
     const { game } = get();
     if (!game) return false;
     const result = applyAction(game, action);
     if (!result.ok) {
-      get().notify(result.error ?? 'That move is not allowed.', 'warn');
+      const tile = 'tile' in action ? action.tile : null;
+      set((s) => ({ flash: { seq: s.flash.seq + 1, tile, tone: 'warn' } }));
+      get().notify(result.error ?? 'That move is not allowed right now.', 'warn', null, at);
       return false;
     }
     const next = result.state;
     save(next);
     const turnChanged = activeFaction(next) !== activeFaction(game) || next.round !== game.round;
+    const newLog = next.log.slice(game.log.length).filter((e) => e.faction !== 'vermin');
     set({
       game: next,
-      ...(turnChanged ? { mode: 'default' as Mode, selectedPiece: null, pendingFactory: null, turnCard: activeFaction(next) } : {}),
+      ...(turnChanged ? { ...clearUi, turnCard: activeFaction(next), feedback: null } : {}),
       ...(next.status === 'ended' ? { turnCard: null } : {}),
     });
+    if (!turnChanged && newLog.length) get().notify(newLog.map((e) => e.text).join(' '), 'ok', null, at);
     if (next.status === 'ended') setTimeout(() => set({ screen: 'results' }), 1600);
     return true;
   },
 
-  clickTile: (tile) => {
+  clickTile: (tile, at) => {
     const s = get();
     const game = s.game;
     if (!game || game.status !== 'playing') return;
-    set({ selectedTile: tile });
-    const f = activeFaction(game);
-    if (f === 'birds') {
-      if (!game.turn.moved && validate(game, { type: 'BIRD_FLY', tile }) === null) s.dispatch({ type: 'BIRD_FLY', tile });
+    if (s.pending) {
+      s.notify('Confirm or cancel the choice in the dialog first.', 'info', null, at);
       return;
     }
-    if (f === 'locals') {
-      if (game.turn.moved) return;
-      const here = game.locals.pieces.filter((p) => p.tile === tile);
-      if (s.selectedPiece) {
-        if (validate(game, { type: 'LOCALS_MOVE', pieceId: s.selectedPiece, tile }) === null) {
-          s.dispatch({ type: 'LOCALS_MOVE', pieceId: s.selectedPiece, tile });
-          return;
-        }
-      }
-      if (here.length) {
-        const idx = here.findIndex((p) => p.id === s.selectedPiece);
-        set({ selectedPiece: here[(idx + 1) % here.length].id });
-      }
-      return;
-    }
-    if (f === 'tourists') {
-      if (s.mode === 'spray') {
-        if (validate(game, { type: 'TOURIST_SPRAY', tile }) === null) {
-          s.dispatch({ type: 'TOURIST_SPRAY', tile });
-          set({ mode: 'default' });
-        }
+    const out = resolveTileClick(game, uiSelection(s), tile);
+    switch (out.kind) {
+      case 'dispatch':
+        if (s.dispatch(out.action, at) && out.action.type === 'TOURIST_SPRAY') set({ spraying: false });
         return;
-      }
-      if (validate(game, { type: 'TOURIST_MOVE', tile }) === null) s.dispatch({ type: 'TOURIST_MOVE', tile });
-      return;
-    }
-    if (f === 'corpteva' && s.mode === 'build') {
-      if (validate(game, { type: 'CORP_BUILD_FACTORY', tile }) === null) set({ pendingFactory: tile });
+      case 'confirm':
+        set({ pending: out.action, feedback: null });
+        return;
+      case 'select':
+        set({ selectedPiece: out.pieceId });
+        s.notify(out.message, 'info', null, at);
+        return;
+      case 'deselect':
+        set({ selectedPiece: null });
+        s.notify(out.message, 'info', null, at);
+        return;
+      case 'reject':
+        set((st) => ({ flash: { seq: st.flash.seq + 1, tile, tone: 'warn' } }));
+        s.notify(out.reason, 'warn', out.hint, at);
+        return;
+      case 'inspect':
+        s.notify(out.message, 'info', out.hint ?? null, at);
+        return;
     }
   },
 
-  setHover: (tile) => {
-    if (get().hoverTile !== tile) set({ hoverTile: tile });
+  setHover: (tile, pointer) => {
+    const cur = get();
+    if (cur.hoverTile !== tile || (pointer !== undefined && pointer !== cur.pointer)) set({ hoverTile: tile, ...(pointer !== undefined ? { pointer } : {}) });
   },
-  setMode: (mode) => set({ mode, pendingFactory: null }),
+
+  setSpraying: (on) => {
+    const game = get().game;
+    if (on && game) {
+      const guide = turnGuide(game, { spraying: true, selectedPiece: null });
+      const spray = guide.steps.find((x) => x.id === 'spray');
+      if (spray?.status !== 'todo') {
+        get().notify(spray?.reason ?? 'Spraying is not available right now.', 'warn');
+        return;
+      }
+    }
+    set({ spraying: on, pending: null });
+    if (on) get().nudgeBoard('Choose a lit vermin tile to spray. Esc cancels.');
+  },
+
   selectPiece: (id) => set({ selectedPiece: id }),
-  confirmFactory: () => {
-    const { pendingFactory, dispatch } = get();
-    if (pendingFactory == null) return;
-    set({ pendingFactory: null, mode: 'default' });
-    dispatch({ type: 'CORP_BUILD_FACTORY', tile: pendingFactory });
+
+  confirmPending: () => {
+    const { pending, dispatch } = get();
+    if (!pending) return;
+    set({ pending: null });
+    if (dispatch(pending) && pending.type === 'TOURIST_SPRAY') set({ spraying: false });
   },
-  cancelFactory: () => set({ pendingFactory: null }),
+  cancelPending: () => {
+    set({ pending: null });
+    get().notify('Cancelled. Nothing was changed.', 'info');
+  },
+
+  cancelSelection: () => {
+    const s = get();
+    if (s.pending) {
+      s.cancelPending();
+      return true;
+    }
+    if (s.spraying) {
+      set({ spraying: false });
+      s.notify('Spraying cancelled.', 'info');
+      return true;
+    }
+    if (s.selectedPiece) {
+      set({ selectedPiece: null });
+      s.notify('Piece put down. Choose any piece to move.', 'info');
+      return true;
+    }
+    return false;
+  },
+
+  nudgeBoard: (text) => {
+    set((s) => ({ nudgeSeq: s.nudgeSeq + 1 }));
+    get().notify(text, 'info');
+  },
+
   dismissTurnCard: () => set({ turnCard: null }),
-  notify: (text, tone = 'info') => set({ toast: { id: ++toastId, text, tone } }),
+  markNarrationHeard: (id) => set((s) => ({ narrationHeard: [...s.narrationHeard, id] })),
+  notify: (text, tone = 'info', hint = null, at = null) => set({ feedback: { id: ++feedbackId, text, tone, hint, at } }),
+  clearFeedback: () => set({ feedback: null }),
   recenter: () => set((s) => ({ recenterSeq: s.recenterSeq + 1 })),
   zoom: (delta) => set((s) => ({ zoomRequest: { seq: s.zoomRequest.seq + 1, delta } })),
 }));
 
-/** Tiles to light up for the active player's current intention (DEC1L: "show the available spaces"). */
-export function highlightTargets(game: GameState, mode: Mode, selectedPiece: string | null): TileId[] {
+/** Tiles to light up for the active player's current board step (DEC1L: "show the available spaces"). */
+export function highlightTargets(game: GameState, ui: UiSelection): TileId[] {
   if (game.status !== 'playing') return [];
-  const f = activeFaction(game);
-  if (f === 'birds') return game.turn.moved ? [] : legalTargets(game, 'BIRD_FLY');
-  if (f === 'locals') {
-    if (game.turn.moved) return [];
-    if (selectedPiece) return legalTargets(game, 'LOCALS_MOVE', selectedPiece);
-    return [];
-  }
-  if (f === 'tourists') {
-    if (mode === 'spray') return legalTargets(game, 'TOURIST_SPRAY');
-    return game.turn.moved ? [] : legalTargets(game, 'TOURIST_MOVE');
-  }
-  if (f === 'corpteva' && mode === 'build') return legalTargets(game, 'CORP_BUILD_FACTORY');
-  return [];
+  const task = turnGuide(game, ui).boardTask;
+  if (!task || task.kind === 'pick-piece') return [];
+  return task.targets;
 }
+
+/** Validate without applying (for disabled-state checks in the panel). */
+export const reasonFor = (game: GameState, action: GameAction) => validate(game, action);

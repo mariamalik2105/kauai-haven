@@ -21,3 +21,12 @@
 | D-015 | 2026-12-04 | Corpteva factory confirmation dialog; End-turn confirmation when nothing was done | Dev | Prevent accidental irreversible actions |
 | D-016 | 2026-12-04 | Phaser board lazy-loaded | Dev | Menus load ~330 kB instead of 1.7 MB |
 | D-017 | 2026-12-04 | Keyboard picker lists lit tiles by name | Dev | Board actions usable without a mouse |
+| D-018 | 2026-12-05 | Turn guidance is computed from engine state (`src/engine/guidance.ts`) and shown every turn, not only rounds 1–2 | Dev | Playtest: players did not know what to do. Deriving it from `validate`/`legalTargets` means it can never disagree with the rules |
+| D-019 | 2026-12-05 | Every board click resolves to an action, a selection change or an explanation (`src/store/interaction.ts`); refusals use the engine's reason | Dev | Playtest: clicks did nothing. Rejected clicks never reach `applyAction` |
+| D-020 | 2026-12-05 | Corpteva's factory targeting is armed automatically whenever a factory can still be started this turn (no "Build" button press needed) | Dev | The required round-1 factory was the most common dead end; the confirmation dialog still guards the irreversible choice |
+| D-021 | 2026-12-05 | Spraying a tile on or next to a farm asks for confirmation | Dev | Extends D-015: destroying a Locals farm is irreversible |
+| D-022 | 2026-12-05 | Removed the fixed tile inspector and the floating coach; replaced by a pointer-following hover card and the in-dock guide | Dev | Both panels covered tiles (1, 2, 8, 9, 18) and made them unclickable |
+| D-023 | 2026-12-05 | Characters speak only the writers' text; all developer instructions are plain UI text. Waiʻaleʻale's vermin line (XLSX B12) is now shown at the start of round 2 | Dev + cultural guidelines | Avoid inventing words for a culturally significant figure |
+| D-024 | 2026-12-05 | Disabled controls use `aria-disabled` and explain themselves when pressed | Dev | A disabled button that does nothing is itself a silent failure |
+| D-025 | 2026-12-05 | First-time tips (one per mechanic, remembered per device) and a "Less help" toggle | Dev | Teach mechanics when they first appear; experienced players keep only the next-step line |
+| D-026 | 2026-12-05 | `TurnFlags.actedWith` records which one-per-turn action was taken | Dev | Lets the panel mark exactly that action done; optional field, older saves still load |

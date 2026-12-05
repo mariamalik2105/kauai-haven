@@ -34,8 +34,20 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <h3 style={{ fontSize: 18, marginTop: 8 }}>Play</h3>
         <label className="toggle">
           <input type="checkbox" checked={s.guided} onChange={(e) => s.set({ guided: e.target.checked })} />
-          Waiʻaleʻale’s guidance in the first two rounds
+          Waiʻaleʻale’s and the factions’ tutorial lines (first two rounds)
         </label>
+        <label className="toggle">
+          <input type="checkbox" checked={s.guideDetail} onChange={(e) => s.set({ guideDetail: e.target.checked })} />
+          Detailed turn help and first-time tips (off: next step only)
+        </label>
+        <button
+          className="btn small"
+          style={{ justifySelf: 'start' }}
+          onClick={() => s.set({ seenTips: [] })}
+          disabled={s.seenTips.length === 0}
+        >
+          Show first-time tips again
+        </button>
         <label className="toggle">
           <input type="checkbox" checked={s.turnCards} onChange={(e) => s.set({ turnCards: e.target.checked })} />
           Hand-over card between turns (shared device)

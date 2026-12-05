@@ -41,7 +41,7 @@ const tileClick = async (id) => {
   await page.waitForTimeout(100);
   await page.mouse.click(pos.x, pos.y);
 };
-await clickText(/Build a factory/);
+await clickText(/Build your second factory/);
 await shot('06-build-mode');
 await tileClick(12);
 await shot('07-factory-confirm');

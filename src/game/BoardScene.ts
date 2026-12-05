@@ -4,9 +4,10 @@
  */
 import Phaser from 'phaser';
 import { BOARD, TILE_GEOMETRY, TILE_IDS } from '../data/tiles';
-import { highlightTargets, useGame } from '../store/gameStore';
+import { highlightTargets, uiSelection, useGame } from '../store/gameStore';
 import { useSettings } from '../store/settingsStore';
 import { activeFaction, contestedStructures, legalActions } from '../engine/game';
+import { tilePreview, turnGuide } from '../engine/guidance';
 import type { GameEvent, GameState, TileId } from '../engine/types';
 import { FACTION_COLOR, hex, OCEAN, OCEAN_DEEP } from '../styles/theme';
 import { audio } from '../audio/AudioManager';
@@ -66,6 +67,10 @@ export class BoardScene extends Phaser.Scene {
   private drag = { down: false, moved: false, x: 0, y: 0, sx: 0, sy: 0 };
   private recenterSeq = 0;
   private zoomSeq = 0;
+  private flashSeq = 0;
+  private nudgeSeq = 0;
+  /** Seconds remaining for the strong "here are your targets" pulse. */
+  private nudge = 0;
 
   constructor() {
     super('board');
@@ -142,11 +147,21 @@ export class BoardScene extends Phaser.Scene {
           this.zoomSeq = s.zoomRequest.seq;
           this.zoomBy(s.zoomRequest.delta);
         }
+        if (s.flash.seq !== this.flashSeq) {
+          this.flashSeq = s.flash.seq;
+          if (s.flash.tile != null) this.flashTile(s.flash.tile);
+        }
+        if (s.nudgeSeq !== this.nudgeSeq) {
+          this.nudgeSeq = s.nudgeSeq;
+          this.nudge = 1.6;
+        }
       }),
     );
     const initial = store.getState();
     this.recenterSeq = initial.recenterSeq;
     this.zoomSeq = initial.zoomRequest.seq;
+    this.flashSeq = initial.flash.seq;
+    this.nudgeSeq = initial.nudgeSeq;
     if (initial.game) {
       this.lastEventSeq = initial.game.eventSeq; // don't replay old events on (re)load
       this.syncState(initial.game, true);
@@ -167,6 +182,8 @@ export class BoardScene extends Phaser.Scene {
         zoom: (d: number) => this.zoomBy(d),
         store: useGame,
         legal: legalActions,
+        contested: contestedStructures,
+        guide: turnGuide,
       };
     }
   }
@@ -178,6 +195,7 @@ export class BoardScene extends Phaser.Scene {
       this.waves.tilePositionY += dt * 0.0035;
     }
     this.pulse += dt / 1000;
+    this.nudge = Math.max(0, this.nudge - dt / 1000);
     this.drawOverlays();
   }
 
@@ -198,8 +216,9 @@ export class BoardScene extends Phaser.Scene {
     const wide = vw > 1100;
     const left = wide ? 356 : 16;
     const right = wide ? 16 : 16;
-    const top = 92;
-    const bottom = wide ? 16 : Math.round(vh * 0.46) + 24;
+    // wide: top bar (92) + the turn prompt banner above the board; narrow: the banner sits above the bottom dock
+    const top = wide ? 92 + 70 : 132;
+    const bottom = wide ? 16 : Math.round(vh * 0.46) + 24 + 70;
     const iw = ISLAND.x1 - ISLAND.x0;
     const ih = ISLAND.y1 - ISLAND.y0;
     const z = Math.min((vw - left - right) / iw, (vh - top - bottom) / ih);
@@ -246,6 +265,12 @@ export class BoardScene extends Phaser.Scene {
     return null;
   }
 
+  /** Board-space pointer → page coordinates (for the HTML hover card and click feedback). */
+  private screenPoint(p: Phaser.Input.Pointer) {
+    const r = this.game.canvas.getBoundingClientRect();
+    return { x: r.left + p.x * (r.width / this.scale.width), y: r.top + p.y * (r.height / this.scale.height) };
+  }
+
   private setupInput() {
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       this.drag = { down: true, moved: false, x: p.x, y: p.y, sx: this.cameras.main.scrollX, sy: this.cameras.main.scrollY };
@@ -255,7 +280,7 @@ export class BoardScene extends Phaser.Scene {
       if (this.drag.down) {
         const dx = p.x - this.drag.x;
         const dy = p.y - this.drag.y;
-        if (!this.drag.moved && Math.hypot(dx, dy) > 6) this.drag.moved = true;
+        if (!this.drag.moved && Math.hypot(dx, dy) > 8) this.drag.moved = true;
         if (this.drag.moved) {
           cam.scrollX = this.drag.sx - dx / cam.zoom;
           cam.scrollY = this.drag.sy - dy / cam.zoom;
@@ -264,14 +289,18 @@ export class BoardScene extends Phaser.Scene {
       }
       const wp = cam.getWorldPoint(p.x, p.y);
       const t = this.tileAt(wp.x, wp.y);
-      useGame.getState().setHover(t);
-      this.game.canvas.style.cursor = this.drag.moved ? 'grabbing' : t != null ? 'pointer' : 'grab';
+      const store = useGame.getState();
+      store.setHover(t, t != null && !this.drag.moved ? this.screenPoint(p) : null);
+      this.game.canvas.style.cursor = this.drag.moved ? 'grabbing' : t != null ? this.cursorFor(t) : 'grab';
     });
     const release = (p: Phaser.Input.Pointer) => {
       if (this.drag.down && !this.drag.moved) {
         const wp = this.cameras.main.getWorldPoint(p.x, p.y);
         const t = this.tileAt(wp.x, wp.y);
-        if (t != null) useGame.getState().clickTile(t);
+        const store = useGame.getState();
+        if (t != null) store.clickTile(t, this.screenPoint(p));
+        else if (store.game?.status === 'playing' && turnGuide(store.game, uiSelection(store)).boardTask)
+          store.notify('That is open ocean. Click one of the numbered tiles on the island.', 'info', null, this.screenPoint(p));
       }
       this.drag.down = false;
       this.drag.moved = false;
@@ -279,11 +308,39 @@ export class BoardScene extends Phaser.Scene {
     this.input.on('pointerup', release);
     this.input.on('gameout', () => {
       this.drag.down = false;
-      useGame.getState().setHover(null);
+      useGame.getState().setHover(null, null);
     });
     this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
       this.zoomBy(dy > 0 ? -0.12 : 0.12, p.x, p.y);
     });
+  }
+
+  private cursorFor(tile: TileId) {
+    const s = useGame.getState();
+    if (!s.game || s.game.status !== 'playing') return 'default';
+    const pv = tilePreview(s.game, uiSelection(s), tile);
+    if (pv.verb == null) return 'help';
+    return pv.ok ? 'pointer' : 'not-allowed';
+  }
+
+  /** Brief red outline on a tile the player could not use. */
+  private flashTile(tile: TileId) {
+    const reduced = useSettings.getState().reducedMotion;
+    const pts = this.polyPoints(tile);
+    const g = this.add.graphics();
+    const draw = (k: number) => {
+      g.clear();
+      g.fillStyle(0xb9542f, 0.22 * (1 - k));
+      g.fillPoints(pts, true);
+      g.lineStyle(7, 0xb9542f, 1 - k);
+      g.strokePoints(pts, true);
+    };
+    if (reduced) {
+      draw(0.2);
+      this.time.delayedCall(600, () => g.destroy());
+      return;
+    }
+    this.tweens.addCounter({ from: 0, to: 1, duration: 900, ease: 'Quad.In', onUpdate: (tw) => draw(tw.getValue() ?? 0), onComplete: () => g.destroy() });
   }
 
   /* -------------------------------------------------------------- overlays */
@@ -314,46 +371,88 @@ export class BoardScene extends Phaser.Scene {
       }
     }
 
-    // Legal targets for the active player.
+    // Legal targets for the active player's current board step.
     const f = game.status === 'playing' ? activeFaction(game) : null;
-    const targets = f ? highlightTargets(game, s.mode, s.selectedPiece) : [];
+    const ui = uiSelection(s);
+    const guide = f ? turnGuide(game, ui) : null;
+    const task = guide?.boardTask ?? null;
+    const targets = f ? highlightTargets(game, ui) : [];
+    const targetSet = new Set(targets);
     const color = f ? hex(FACTION_COLOR[f]) : 0xffffff;
     const reduced = useSettings.getState().reducedMotion;
-    const a = reduced ? 0.26 : 0.18 + 0.12 * (0.5 + 0.5 * Math.sin(this.pulse * 3.2));
+    const wave = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(this.pulse * 3.2);
+    const boost = this.nudge > 0 ? Math.min(1, this.nudge) : 0;
+
+    // While choosing a tile, gently veil the tiles that cannot be chosen so legal ones stand out.
+    if (targets.length) {
+      for (const id of TILE_IDS) {
+        if (targetSet.has(id)) continue;
+        this.tint.fillStyle(0x12323a, 0.2);
+        this.tint.fillPoints(this.polyPoints(id), true);
+      }
+    }
     for (const id of targets) {
       const risky = f === 'corpteva' && contestedStructures(game, id).length > 0;
-      this.hl.fillStyle(risky ? 0xffffff : color, risky ? a * 0.8 : a);
-      this.hl.fillPoints(this.polyPoints(id), true);
-      this.hl.lineStyle(5, color, 0.95);
-      this.hl.strokePoints(this.polyPoints(id), true);
+      const pts = this.polyPoints(id);
+      this.hl.fillStyle(risky ? 0xffffff : color, (reduced ? 0.22 : 0.12 + 0.14 * wave) + boost * 0.25);
+      this.hl.fillPoints(pts, true);
+      this.hl.lineStyle(11, 0x1f2a28, 0.45); // dark halo: contrast on any terrain
+      this.hl.strokePoints(pts, true);
+      this.hl.lineStyle(6, risky ? 0xffffff : color, 1);
+      this.hl.strokePoints(pts, true);
+      this.hl.lineStyle(2, 0xffffff, risky ? 0.4 : 0.75);
+      this.hl.strokePoints(pts, true);
     }
 
-    // Locals: show which pieces can be picked up.
-    if (f === 'locals' && !game.turn.moved) {
+    // Locals: pieces that can be picked up; the selected one and where it starts.
+    if (f === 'locals' && task && (task.kind === 'pick-piece' || task.kind === 'move-piece')) {
+      const selected = task.kind === 'move-piece' ? task.pieceId : null;
       for (const p of game.locals.pieces) {
         const g = TILE_GEOMETRY[p.tile];
         const [x, y] = this.slotPos(p.tile, 'locals', this.localsIndex(game, p.id));
-        const sel = s.selectedPiece === p.id;
-        this.hl.lineStyle(sel ? 7 : 4, sel ? 0xffffff : color, sel ? 1 : 0.5 + 0.4 * Math.sin(this.pulse * 4));
-        this.hl.strokeCircle(x, y, this.tokenSize(g.id) * 0.62);
+        const r = this.tokenSize(g.id) * 0.62;
+        if (p.id === selected) {
+          this.hl.lineStyle(10, 0x1f2a28, 0.5);
+          this.hl.strokeCircle(x, y, r + 4);
+          this.hl.lineStyle(6, 0xffffff, 1);
+          this.hl.strokeCircle(x, y, r + 4);
+          this.hl.lineStyle(3, color, 1);
+          this.hl.strokeCircle(x, y, r + 11 + (reduced ? 0 : 3 * wave));
+          this.hl.lineStyle(5, 0xffffff, 0.85);
+          this.hl.strokePoints(this.polyPoints(p.tile), true);
+        } else {
+          const a = selected ? 0.35 : 0.55 + 0.4 * wave + boost * 0.4;
+          this.hl.lineStyle(selected ? 3 : 5, color, Math.min(1, a));
+          this.hl.strokeCircle(x, y, r + (selected || reduced ? 0 : 4 * wave));
+        }
       }
     }
 
     const hv = s.hoverTile;
     if (hv != null) {
-      this.hover.fillStyle(0xffffff, 0.1);
-      this.hover.fillPoints(this.polyPoints(hv), true);
-      this.hover.lineStyle(4, 0xfffbea, 0.95);
-      this.hover.strokePoints(this.polyPoints(hv), true);
+      const pts = this.polyPoints(hv);
+      const onTarget = targetSet.has(hv);
+      if (onTarget) {
+        this.hover.fillStyle(0xffffff, 0.22);
+        this.hover.fillPoints(pts, true);
+        this.hover.lineStyle(8, 0xffffff, 1);
+        this.hover.strokePoints(pts, true);
+      } else if (targets.length) {
+        this.hover.lineStyle(4, 0xe9ddc4, 0.6);
+        this.hover.strokePoints(pts, true);
+      } else {
+        this.hover.fillStyle(0xffffff, 0.1);
+        this.hover.fillPoints(pts, true);
+        this.hover.lineStyle(4, 0xfffbea, 0.95);
+        this.hover.strokePoints(pts, true);
+      }
     }
-    const sel = s.selectedTile;
-    if (sel != null && sel !== hv) {
-      this.hover.lineStyle(5, 0xfff3c4, 0.8);
-      this.hover.strokePoints(this.polyPoints(sel), true);
-    }
-    if (s.pendingFactory != null) {
-      this.hover.fillStyle(hex(FACTION_COLOR.corpteva), 0.35);
-      this.hover.fillPoints(this.polyPoints(s.pendingFactory), true);
+    const pend = s.pending && 'tile' in s.pending ? s.pending.tile : null;
+    if (pend != null) {
+      this.hover.fillStyle(color, 0.4);
+      this.hover.fillPoints(this.polyPoints(pend), true);
+      this.hover.lineStyle(8, 0xffffff, 1);
+      this.hover.strokePoints(this.polyPoints(pend), true);
     }
   }
 

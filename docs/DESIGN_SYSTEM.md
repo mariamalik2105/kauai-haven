@@ -27,18 +27,22 @@ Colour is never the only cue: every faction also has its drawn portrait, its nam
 ## Components
 - **Paper panel** `.paper`: grain + soft shadow, 16 px radius.
 - **Buttons** `.btn`: pill, 2 px ink border, 3 px "pressed card" drop; `primary` (ink), `faction` (faction colour, white text). Icon buttons are 44 px circles.
-- **Action card** `.action`: art icon + title + description + cost; dashed border and a red reason line when unavailable; tinted when "armed" (awaiting a board click); muted with a check when done.
-- **Dock**: faction-coloured header with the team portrait, resources (2-column), steps, end-turn button in the faction colour.
+- **Action card** `.action`: art icon + title + status pill + effect + cost. Pills: **Required** (ink), **Optional** (outline), **Done** (green), **Not available** (rust, with the engine's reason underneath). Unavailable cards use `aria-disabled`, stay focusable and explain themselves when pressed. Required cards get a faction-colour ring; cards acted on the board say "On the board" / "Choose a lit tile on the board" while armed.
+- **Dock**: faction-coloured header (portrait, "Round N · your turn", goal) → **guide card** ("Next" headline, optional detail, writers' tutorial line or a first-time tip; "Less help / More help" toggle) → action cards → compact resources → faction extras (hatching list, market, itinerary with steps-away) → End-turn button with a status line ("Required: …" in rust, or what is still optional). Keyed per turn so each player starts at the top.
+- **Prompt banner** `.prompt`: pill above the board with the faction chip, the current instruction, the number of lit tiles and a Cancel button while a selection is open. The camera reserves room for it.
+- **Hover card** `.hover-card`: follows the pointer (flips at edges, `pointer-events: none`): tile number/name, what is there, and a green "Click: …" or rust "Cannot …" preview with cost and consequences.
+- **Callout** `.callout`: feedback for every click — green (done; the chronicle line), rust (refused; the engine's reason + a hint), neutral (selection / inspection). Anchored at the click point, or under the banner for panel actions. Never blocks input.
 - **Turn card**: full-screen hand-over between players, listing the island's events since the last turn.
-- **Coach bubble**: speech bubble with the faction's or Waiʻaleʻale's portrait.
+- **Voice bubble** (inside the guide card): the writers' lines only — Waiʻaleʻale's welcome (round 1) and vermin introduction (round 2), each faction's round-1/round-2 line. Clamped to 4 lines with "Read all". Developer-written instructions are never put in a character's mouth.
 - **Chips**: small labelled facts; **Die**: pip die with roll animation.
 
 ## Board rendering
 - Board art at native 2048×1611, island-framed camera, drag to pan, wheel/buttons/keys (+ − 0) to zoom.
 - Tile states: vermin = brown haze + darker outline + vermin drawing; repellent = pale blue wash + the repellent cloud with rounds-left badge; pesticide = the tile swaps to a desaturated cut-out of itself (team request) + bottle marker.
-- Legal targets pulse in the active faction's colour; contested factory sites pulse white; hover = cream outline.
+- While a tile must be chosen, non-target tiles get a light ink veil (20 %) and legal targets a pulsing fill plus a three-layer outline (dark halo, faction colour, white hairline) so they read on any terrain; contested factory sites are white. Hovering a target brightens it; hovering a non-target shows a muted outline and a not-allowed cursor. A refused click flashes the tile rust.
+- Locals: selectable pieces have pulsing faction rings; the selected piece gets a white ring and its tile a white outline; the others dim.
 - Pieces sit on a ring around each numeral so numbers stay readable.
 - Motion: bird flies along an arc with wing flaps; walkers hop; new pieces pop in; removed pieces shrink away; events ripple the tile; VP gains float up with the team's VP coin. "Reduce motion" (or the OS setting) disables all of it.
 
 ## Layout
-Desktop/laptop first. Under 1100 px wide the dock moves to the bottom and side panels hide; under 560 px a note recommends a larger screen.
+Desktop/laptop first. Nothing that reacts to hover sits over the island: the old fixed tile panel (which grew over tile 1 on hover) and the round-1 coach bubble (which covered tiles 8, 9 and 18) were removed. The chronicle starts collapsed to one line; zoom buttons sit at the right edge. Under 1100 px wide the dock moves to the bottom and the chronicle hides; under 560 px a note recommends a larger screen.

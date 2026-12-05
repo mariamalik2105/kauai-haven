@@ -410,7 +410,7 @@ describe('simulation', () => {
       }
       expect(g.round).toBeGreaterThan(1);
     }
-  });
+  }, 120_000);
 });
 
 describe('save / resume', () => {

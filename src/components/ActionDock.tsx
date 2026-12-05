@@ -1,54 +1,116 @@
 import { useState, type ReactNode } from 'react';
-import { Check, ChevronRight, TrendingUp } from 'lucide-react';
-import { highlightTargets, useGame } from '../store/gameStore';
+import { Check, ChevronDown, ChevronRight, ChevronUp, CircleSlash, Lightbulb, MousePointerClick, TrendingUp, X } from 'lucide-react';
+import { highlightTargets, uiSelection, useGame } from '../store/gameStore';
+import { useSettings } from '../store/settingsStore';
 import { ATTRACTIONS, RULES } from '../engine/config';
-import { activeFaction, currentFactoryCost, legalActions, researchCenterStanding, validate } from '../engine/game';
+import { activeFaction, legalActions, researchCenterStanding } from '../engine/game';
+import { pieceName, touristPlan, turnGuide, type GuideStep, type StepId } from '../engine/guidance';
 import type { GameAction, GameState } from '../engine/types';
 import { TILE_IDS, tileTitle } from '../data/tiles';
-import { FACTION_STORIES } from '../data/narrative';
+import { FACTION_STORIES, NARRATOR, VERMIN_STORY } from '../data/narrative';
 import { FACTION_FACTS } from '../data/factionFacts';
+import { nextTip } from '../data/tips';
 import { FACTION_COLOR } from '../styles/theme';
 import { Modal } from './ui';
 import { asset, click, possessive } from './uiUtils';
 
-interface ActionProps {
-  icon: string;
-  title: string;
-  desc: string;
-  cost?: ReactNode;
-  action?: GameAction;
-  /** For tile-targeted steps: not a button press but a board interaction. */
-  reason?: string | null;
-  done?: boolean;
-  armed?: boolean;
-  onClick?: () => void;
-  color: string;
+const STEP_ICON: Record<StepId, string> = {
+  fly: 'assets/birds/bird.png',
+  nest: 'assets/structures/nest_empty.png',
+  egg: 'assets/structures/egg.png',
+  move: 'assets/characters/locals.png',
+  repel: 'assets/ui/repellent.png',
+  restore: 'assets/structures/farm.png',
+  collect: 'assets/structures/egg.png',
+  build: 'assets/structures/factory.png',
+  sell: 'assets/ui/coins.png',
+  buy: 'assets/ui/pesticide.png',
+  travel: 'assets/characters/tourist.png',
+  spray: 'assets/ui/pesticide.png',
+  visit: 'assets/ui/vp_coin.png',
+};
+
+const PANEL_ACTION: Partial<Record<StepId, GameAction>> = {
+  nest: { type: 'BIRD_BUILD_NEST' },
+  egg: { type: 'BIRD_LAY_EGG' },
+  repel: { type: 'LOCALS_REPEL' },
+  restore: { type: 'LOCALS_RESTORE' },
+  collect: { type: 'LOCALS_COLLECT_EGG' },
+  sell: { type: 'CORP_SELL_MARKET' },
+  buy: { type: 'TOURIST_BUY_PESTICIDE' },
+  visit: { type: 'TOURIST_VISIT' },
+};
+
+function StatusPill({ step }: { step: GuideStep }) {
+  if (step.status === 'done')
+    return (
+      <span className="pill done">
+        <Check size={12} aria-hidden /> Done
+      </span>
+    );
+  if (step.status === 'blocked')
+    return (
+      <span className="pill blocked">
+        <CircleSlash size={12} aria-hidden /> Not available
+      </span>
+    );
+  return <span className={`pill ${step.required ? 'required' : 'optional'}`}>{step.required ? 'Required' : 'Optional'}</span>;
 }
 
-function ActionButton({ icon, title, desc, cost, reason, done, armed, onClick, color }: ActionProps) {
-  const disabled = !!reason && !done && !armed;
+/** One action card. Unavailable cards stay focusable and explain themselves when pressed. */
+function ActionCard({
+  step,
+  color,
+  armed,
+  detail,
+  cost,
+  onActivate,
+}: {
+  step: GuideStep;
+  color: string;
+  armed: boolean;
+  detail: boolean;
+  cost?: ReactNode;
+  onActivate: () => void;
+}) {
+  const notify = useGame((s) => s.notify);
+  const blocked = step.status === 'blocked';
+  const done = step.status === 'done';
+  const boardStep = step.where !== 'panel';
   return (
     <button
-      className={`action ${armed ? 'armed' : ''} ${done ? 'done' : ''}`}
+      className={`action ${armed ? 'armed' : ''} ${done ? 'done' : ''} ${blocked ? 'blocked' : ''} ${step.required && !done ? 'required' : ''}`}
       style={{ ['--c' as string]: color }}
-      disabled={disabled || done}
+      aria-disabled={blocked || done}
+      aria-describedby={`why-${step.id}`}
+      title={blocked ? step.reason ?? undefined : undefined}
       onClick={() => {
         click();
-        onClick?.();
+        if (done) notify(`${step.label}: already done this turn.`, 'info');
+        else if (blocked) notify(step.reason ?? `${step.label} is not available right now.`, 'warn');
+        else onActivate();
       }}
-      aria-describedby={undefined}
     >
-      <img src={asset(icon)} alt="" />
+      <img src={asset(STEP_ICON[step.id])} alt="" />
       <span>
-        <span className="t">{title}</span>
-        <span className="d" style={{ display: 'block' }}>{desc}</span>
-        {done ? (
-          <span className="d" style={{ display: 'block', fontWeight: 700 }}>
-            <Check size={13} style={{ verticalAlign: -2 }} /> Done this turn
+        <span className="t">
+          {step.label} <StatusPill step={step} />
+        </span>
+        {detail && !blocked && !done && (
+          <span className="d" style={{ display: 'block' }}>
+            {step.effect}
           </span>
-        ) : disabled ? (
-          <span className="why" style={{ display: 'block' }}>{reason}</span>
-        ) : null}
+        )}
+        {blocked && step.reason && (
+          <span className="why" id={`why-${step.id}`} style={{ display: 'block' }}>
+            {step.reason}
+          </span>
+        )}
+        {!blocked && !done && boardStep && (
+          <span className="where" style={{ display: 'block' }}>
+            <MousePointerClick size={13} aria-hidden /> {armed ? 'Choose a lit tile on the board' : step.id === 'spray' ? 'Press, then choose a lit tile' : 'On the board'}
+          </span>
+        )}
       </span>
       {cost != null ? <span className="cost">{cost}</span> : <ChevronRight size={18} aria-hidden />}
     </button>
@@ -57,7 +119,7 @@ function ActionButton({ icon, title, desc, cost, reason, done, armed, onClick, c
 
 function Res({ icon, value, label }: { icon: string; value: ReactNode; label: string }) {
   return (
-    <div className="paper-inset res">
+    <div className="paper-inset res" title={label}>
       <img src={asset(icon)} alt="" />
       <span>
         <b>{value}</b>
@@ -72,36 +134,120 @@ export function ActionDock({ game }: { game: GameState }) {
   const story = FACTION_STORIES[f];
   const color = FACTION_COLOR[f];
   const dispatch = useGame((s) => s.dispatch);
+  const notify = useGame((s) => s.notify);
+  const spraying = useGame((s) => s.spraying);
+  const selectedPiece = useGame((s) => s.selectedPiece);
+  const setSpraying = useGame((s) => s.setSpraying);
+  const nudgeBoard = useGame((s) => s.nudgeBoard);
+  const detail = useSettings((s) => s.guideDetail);
   const [confirmEnd, setConfirmEnd] = useState(false);
-  const endReason = validate(game, { type: 'END_TURN' });
+  const guide = turnGuide(game, { spraying, selectedPiece });
   const nothingDone =
     !game.turn.moved && !game.turn.acted && !game.turn.bought && !game.turn.sprayed && !game.turn.visited && !game.turn.built && game.turn.sold === 0;
   const hasOtherMoves = legalActions(game).some((a) => a.type !== 'END_TURN');
 
   const endTurn = () => {
+    click();
+    if (!guide.canEnd) {
+      notify(guide.endReason ?? 'You cannot end the turn yet.', 'warn');
+      return;
+    }
     if (nothingDone && hasOtherMoves) setConfirmEnd(true);
     else dispatch({ type: 'END_TURN' });
   };
 
+  const activate = (step: GuideStep) => {
+    const panel = PANEL_ACTION[step.id];
+    if (panel) {
+      dispatch(panel);
+      return;
+    }
+    if (step.id === 'spray') {
+      setSpraying(!spraying);
+      return;
+    }
+    const n = guide.boardTask && 'targets' in guide.boardTask ? guide.boardTask.targets.length : 0;
+    const what: Partial<Record<StepId, string>> = {
+      fly: `Click one of the ${n} lit tiles to fly there.`,
+      build: `Click one of the ${n} lit tiles to choose a factory site.`,
+      travel: `Click one of the ${n} lit neighbouring tiles to travel there.`,
+      move: selectedPiece ? 'Click a lit tile next to the selected piece.' : 'Click one of your circled pieces on the board, or pick one below.',
+    };
+    nudgeBoard(what[step.id] ?? 'Choose a lit tile on the board.');
+  };
+
+  const costOf = (step: GuideStep): ReactNode => {
+    switch (step.id) {
+      case 'build':
+        return step.effect.split(' · ')[0];
+      case 'sell':
+        return `+${game.corpteva.marketPrice}c`;
+      case 'buy':
+        return `${RULES.tourists.pesticidePrice}c`;
+      case 'visit': {
+        const a = ATTRACTIONS[game.tourists.tile];
+        return a ? `${a.cost}c → ${a.vp} VP` : undefined;
+      }
+      case 'repel':
+      case 'restore':
+      case 'collect':
+        return '+1 VP';
+      default:
+        return undefined;
+    }
+  };
+
+  const task = guide.boardTask;
+  const armedStep: StepId | null = !task
+    ? null
+    : task.kind === 'fly'
+      ? 'fly'
+      : task.kind === 'build'
+        ? 'build'
+        : task.kind === 'travel'
+          ? 'travel'
+          : task.kind === 'spray'
+            ? 'spray'
+            : 'move';
+
   return (
-    <aside className="paper dock" aria-label={`${story.name} actions`}>
+    <aside className="paper dock" aria-label={`${story.name} turn`}>
       <div className="dock-head" style={{ ['--c' as string]: color }}>
         <img src={asset(story.art)} alt="" />
+        <span className="round-tag">Round {game.round} · your turn</span>
         <h2>{game.players[f].name}</h2>
-        <p>{game.players[f].name !== story.name ? `${story.name} · ` : ''}{FACTION_FACTS[f].goal}</p>
+        <p>
+          {game.players[f].name !== story.name ? `${story.name} · ` : ''}
+          {FACTION_FACTS[f].goal}
+        </p>
       </div>
-      <div className="dock-body">
-        {f === 'birds' && <BirdsDock game={game} color={color} />}
-        {f === 'locals' && <LocalsDock game={game} color={color} />}
-        {f === 'corpteva' && <CorptevaDock game={game} color={color} />}
-        {f === 'tourists' && <TouristsDock game={game} color={color} />}
+      {/* keyed per turn so each player starts at the top of the panel */}
+      <div className="dock-body" key={`${game.round}-${game.turnIndex}`}>
+        <GuideCard game={game} color={color} />
+        <div>
+          <p className="section-label">This turn</p>
+          <div className="steps">
+            {guide.steps.length === 0 && <p className="hint" style={{ ['--c' as string]: color }}>No actions are possible this turn.</p>}
+            {guide.steps.map((st) => (
+              <div key={st.id} style={{ display: 'contents' }}>
+                <ActionCard step={st} color={color} armed={armedStep === st.id} detail={detail} cost={costOf(st)} onActivate={() => activate(st)} />
+                {st.id === 'move' && task?.kind === 'pick-piece' && <PiecePicker game={game} color={color} />}
+                {st.id === 'move' && task?.kind === 'move-piece' && <SelectedPiece game={game} color={color} pieceId={task.pieceId} />}
+              </div>
+            ))}
+          </div>
+        </div>
+        <Resources game={game} />
+        <FactionExtras game={game} />
         <TargetPicker game={game} color={color} />
       </div>
       <div className="dock-foot">
-        <button className="btn faction" style={{ ['--c' as string]: color }} onClick={endTurn} disabled={!!endReason} title={endReason ?? undefined}>
+        <button className={`btn faction end-btn ${guide.canEnd ? '' : 'locked'}`} style={{ ['--c' as string]: color }} onClick={endTurn} aria-disabled={!guide.canEnd} aria-describedby="end-note">
           End {possessive(story.name)} turn
         </button>
-        {endReason && <p className="why" style={{ margin: '6px 0 0', fontSize: 12, color: '#8a3a22', fontWeight: 700 }}>{endReason}</p>}
+        <p id="end-note" className={`end-note ${guide.canEnd ? '' : 'warn'}`}>
+          {guide.endNote}
+        </p>
       </div>
       {confirmEnd && (
         <Modal
@@ -110,7 +256,7 @@ export function ActionDock({ game }: { game: GameState }) {
           labelledBy="confirm-end"
           actions={
             <>
-              <button className="btn" onClick={() => setConfirmEnd(false)}>
+              <button className="btn" onClick={() => setConfirmEnd(false)} autoFocus>
                 Keep playing
               </button>
               <button
@@ -125,20 +271,254 @@ export function ActionDock({ game }: { game: GameState }) {
             </>
           }
         >
-          <p>The {story.name} still have moves available this turn.</p>
+          <p>
+            The {story.name} have not done anything yet. Still available:{' '}
+            {guide.steps
+              .filter((s) => s.status === 'todo')
+              .map((s) => s.label.toLowerCase())
+              .join(', ')}
+            .
+          </p>
         </Modal>
       )}
     </aside>
   );
 }
 
+/* ------------------------------------------------------------ guide card */
+
+/** Writers' lines (XLSX) for this moment, in the order they should be heard. */
+function narrationFor(game: GameState): { id: string; who: string; art: string; text: string }[] {
+  const f = activeFaction(game);
+  const story = FACTION_STORIES[f];
+  const out: { id: string; who: string; art: string; text: string }[] = [];
+  if (game.round === 1 && f === RULES.turnOrder[0]) out.push({ id: 'intro', who: NARRATOR.name, art: 'assets/characters/volcano.png', text: NARRATOR.intro });
+  if (game.round === RULES.vermin.firstSpreadRound && f === RULES.turnOrder[0])
+    out.push({ id: 'vermin', who: NARRATOR.name, art: 'assets/characters/volcano.png', text: VERMIN_STORY });
+  if (game.round === 1) out.push({ id: `r1-${f}`, who: story.name, art: story.art, text: story.firstTurn });
+  if (game.round === 2) out.push({ id: `r2-${f}`, who: story.name, art: story.art, text: story.secondTurn });
+  return out;
+}
+
+function GuideCard({ game, color }: { game: GameState; color: string }) {
+  const spraying = useGame((s) => s.spraying);
+  const selectedPiece = useGame((s) => s.selectedPiece);
+  const heard = useGame((s) => s.narrationHeard);
+  const markHeard = useGame((s) => s.markNarrationHeard);
+  const guided = useSettings((s) => s.guided);
+  const detail = useSettings((s) => s.guideDetail);
+  const seenTips = useSettings((s) => s.seenTips);
+  const setSettings = useSettings((s) => s.set);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const guide = turnGuide(game, { spraying, selectedPiece });
+  const line = guided ? narrationFor(game).find((n) => !heard.includes(n.id)) : undefined;
+  const tip = detail ? nextTip(game, seenTips) : null;
+  return (
+    <section className="guide" style={{ ['--c' as string]: color }} aria-live="polite" aria-label="What to do next">
+      <div className="guide-top">
+        <span className="guide-label">Next</span>
+        <button
+          className="btn ghost small guide-toggle"
+          onClick={() => setSettings({ guideDetail: !detail })}
+          aria-pressed={!detail}
+          title={detail ? 'Show only the essential next step' : 'Show explanations and tips'}
+        >
+          {detail ? <ChevronUp size={16} /> : <ChevronDown size={16} />} {detail ? 'Less help' : 'More help'}
+        </button>
+      </div>
+      <p className="guide-headline">{guide.headline}</p>
+      {detail && guide.detail && <p className="guide-detail">{guide.detail}</p>}
+      {line && (
+        <div className="guide-voice">
+          <img src={asset(line.art)} alt="" />
+          <div className="bubble">
+            <span className="who">{line.who}</span>
+            <span className={`voice-text ${expanded === line.id ? 'open' : ''}`}>{line.text}</span>
+            <span className="voice-actions">
+              {line.text.length > 180 && (
+                <button className="btn ghost small" onClick={() => setExpanded(expanded === line.id ? null : line.id)} aria-expanded={expanded === line.id}>
+                  {expanded === line.id ? 'Show less' : 'Read all'}
+                </button>
+              )}
+              <button className="btn small" onClick={() => markHeard(line.id)}>
+                {line.id === 'intro' ? 'Thank you' : 'Got it'}
+              </button>
+            </span>
+          </div>
+        </div>
+      )}
+      {tip && !line && (
+        <div className="guide-tip">
+          <Lightbulb size={16} aria-hidden />
+          <div>
+            <b>{tip.title}.</b> {tip.text}
+          </div>
+          <button className="icon-btn tiny" onClick={() => setSettings({ seenTips: [...seenTips, tip.id] })} aria-label={`Dismiss tip: ${tip.title}`} title="Got it">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------ resources */
+
+function Resources({ game }: { game: GameState }) {
+  const f = activeFaction(game);
+  const vp = <Res icon="assets/ui/vp_coin.png" value={`${game.players[f].vp}/${RULES.victoryPoints}`} label="VP" />;
+  if (f === 'birds') {
+    const nests = TILE_IDS.filter((id) => game.tiles[id].nest).length;
+    const eggs = TILE_IDS.filter((id) => game.tiles[id].egg).length;
+    return (
+      <div className="resources">
+        {vp}
+        <Res icon="assets/structures/nest_empty.png" value={nests} label="Nests" />
+        <Res icon="assets/structures/egg.png" value={eggs} label="Eggs" />
+      </div>
+    );
+  }
+  if (f === 'locals')
+    return (
+      <div className="resources">
+        {vp}
+        <Res icon="assets/characters/locals.png" value={game.locals.pieces.length} label="Pieces" />
+        <Res icon="assets/structures/research_center.svg" value={researchCenterStanding(game) ? 'Open' : 'Lost'} label="Research" />
+      </div>
+    );
+  if (f === 'corpteva')
+    return (
+      <div className="resources">
+        {vp}
+        <Res icon="assets/ui/coins.png" value={game.corpteva.coins} label="Coins" />
+        <Res icon="assets/ui/pesticide.png" value={game.corpteva.pesticide} label="Pesticide" />
+        <Res icon="assets/structures/factory.png" value={game.corpteva.factories.length} label="Factories" />
+      </div>
+    );
+  return (
+    <div className="resources">
+      {vp}
+      <Res icon="assets/ui/coins.png" value={game.tourists.coins} label="Coins" />
+      <Res icon="assets/ui/pesticide.png" value={game.tourists.pesticide} label="Pesticide" />
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------- Locals helpers */
+
+function PiecePicker({ game, color }: { game: GameState; color: string }) {
+  const selectPiece = useGame((s) => s.selectPiece);
+  const notify = useGame((s) => s.notify);
+  return (
+    <div className="piece-list" role="group" aria-label="Choose a piece to move">
+      {game.locals.pieces.map((p) => (
+        <button
+          key={p.id}
+          className="chip piece-chip"
+          style={{ borderColor: color }}
+          onClick={() => {
+            click();
+            selectPiece(p.id);
+            notify(`${pieceName(game, p.id)} selected. Now click a lit neighbouring tile.`, 'info');
+          }}
+        >
+          <img src={asset('assets/characters/locals.png')} alt="" />
+          {pieceName(game, p.id)} · at {p.tile}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SelectedPiece({ game, color, pieceId }: { game: GameState; color: string; pieceId: string }) {
+  const cancel = useGame((s) => s.cancelSelection);
+  const p = game.locals.pieces.find((x) => x.id === pieceId);
+  if (!p) return null;
+  return (
+    <div className="selected-piece" style={{ ['--c' as string]: color }}>
+      <span>
+        <b>{pieceName(game, pieceId)}</b> selected at {tileTitle(p.tile)} ({p.tile}).
+      </span>
+      <button className="btn small" onClick={() => cancel()}>
+        Choose another
+      </button>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------- extras */
+
+function FactionExtras({ game }: { game: GameState }) {
+  const f = activeFaction(game);
+  if (f === 'birds') {
+    const eggs = TILE_IDS.filter((id) => game.tiles[id].egg);
+    if (!eggs.length) return null;
+    return (
+      <div>
+        <p className="section-label">Hatching</p>
+        <div className="stat-row" style={{ marginTop: 10 }}>
+          {eggs.map((id) => {
+            const left = game.tiles[id].egg!.turnsLeft;
+            return (
+              <span className="chip" key={id} title={tileTitle(id)}>
+                <img src={asset('assets/structures/egg.png')} alt="" /> {tileTitle(id)}: {left === 1 ? 'hatches next Birds turn' : `${left} turns`}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+  if (f === 'corpteva') {
+    const c = game.corpteva;
+    return (
+      <div className="paper-inset market">
+        <TrendingUp color={FACTION_COLOR.corpteva} aria-hidden />
+        <span>
+          Open market: <b>{c.marketPrice}</b> coin{c.marketPrice === 1 ? '' : 's'} per pesticide · Tourists pay {RULES.corpteva.touristSalePrice} coin each
+        </span>
+      </div>
+    );
+  }
+  if (f === 'tourists') {
+    const tr = game.tourists;
+    const plan = new Map(touristPlan(game).map((p) => [p.tile, p.steps]));
+    return (
+      <div>
+        <p className="section-label">Itinerary</p>
+        <div className="stat-row" style={{ marginTop: 10 }}>
+          {Object.keys(ATTRACTIONS)
+            .map(Number)
+            .map((id) => {
+              const seen = tr.visited.includes(id);
+              const steps = plan.get(id);
+              const a = ATTRACTIONS[id];
+              return (
+                <span
+                  className={`chip ${seen ? 'seen' : ''}`}
+                  key={id}
+                  title={`${a.cost} coin${a.cost > 1 ? 's' : ''} → ${a.vp} VP${seen ? ' · visited' : steps != null ? ` · ${steps} step${steps === 1 ? '' : 's'} away` : a.cost > tr.coins ? ' · cannot afford' : ' · blocked by vermin'}`}
+                >
+                  {seen && <Check size={13} />} {tileTitle(id)}
+                  {!seen && steps != null && <small className="dist">{steps === 0 ? 'here' : `${steps}`}</small>}
+                </span>
+              );
+            })}
+        </div>
+      </div>
+    );
+  }
+  return null;
+}
+
 /** Keyboard/screen-reader alternative to clicking lit tiles on the board. */
 function TargetPicker({ game, color }: { game: GameState; color: string }) {
-  const mode = useGame((s) => s.mode);
+  const spraying = useGame((s) => s.spraying);
   const selectedPiece = useGame((s) => s.selectedPiece);
+  const sel = uiSelection({ spraying, selectedPiece });
   const clickTile = useGame((s) => s.clickTile);
   const setHover = useGame((s) => s.setHover);
-  const targets = highlightTargets(game, mode, selectedPiece);
+  const targets = highlightTargets(game, sel);
   if (!targets.length) return null;
   return (
     <details className="picker">
@@ -159,290 +539,5 @@ function TargetPicker({ game, color }: { game: GameState; color: string }) {
         ))}
       </div>
     </details>
-  );
-}
-
-function Hint({ color, children }: { color: string; children: ReactNode }) {
-  return (
-    <p className="hint" style={{ ['--c' as string]: color }}>
-      {children}
-    </p>
-  );
-}
-
-/* ----------------------------------------------------------------- Birds */
-function BirdsDock({ game, color }: { game: GameState; color: string }) {
-  const dispatch = useGame((s) => s.dispatch);
-  const eggs = TILE_IDS.filter((id) => game.tiles[id].egg);
-  const nests = TILE_IDS.filter((id) => game.tiles[id].nest);
-  const here = game.birds.tile;
-  return (
-    <>
-      <div className="resources">
-        <Res icon="assets/ui/vp_coin.png" value={game.players.birds.vp} label="Victory" />
-        <Res icon="assets/structures/nest_empty.png" value={nests.length} label="Nests" />
-        <Res icon="assets/structures/egg.png" value={eggs.length} label="Eggs" />
-      </div>
-      <p className="section-label">This turn</p>
-      <div className="steps">
-        <ActionButton
-          color={color}
-          icon="assets/birds/bird.png"
-          title="Fly"
-          desc={game.turn.moved ? `Landed at ${tileTitle(here!)}` : 'Click any lit tile. Humans and pesticide close a tile to Birds.'}
-          done={game.turn.moved}
-          armed={!game.turn.moved}
-        />
-        <ActionButton
-          color={color}
-          icon="assets/structures/nest_empty.png"
-          title="Build a nest"
-          desc={here ? `At ${tileTitle(here)}` : 'Fly somewhere first'}
-          done={game.turn.acted && !!here && game.tiles[here].nest && !game.tiles[here].egg}
-          reason={validate(game, { type: 'BIRD_BUILD_NEST' })}
-          onClick={() => dispatch({ type: 'BIRD_BUILD_NEST' })}
-        />
-        <ActionButton
-          color={color}
-          icon="assets/structures/egg.png"
-          title="Lay an egg"
-          desc={`Hatches after ${RULES.birds.eggTurnsToHatch} Birds turns for +${RULES.birds.vpPerHatch} VP`}
-          done={game.turn.acted && !!here && !!game.tiles[here].egg}
-          reason={validate(game, { type: 'BIRD_LAY_EGG' })}
-          onClick={() => dispatch({ type: 'BIRD_LAY_EGG' })}
-        />
-      </div>
-      {eggs.length > 0 && (
-        <>
-          <p className="section-label">Eggs on the island</p>
-          <div className="stat-row">
-            {eggs.map((id) => (
-              <span className="chip" key={id} title={tileTitle(id)}>
-                <img src={asset('assets/structures/egg.png')} alt="" /> {id}: {game.tiles[id].egg!.turnsLeft} to hatch
-              </span>
-            ))}
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
-/* ---------------------------------------------------------------- Locals */
-function LocalsDock({ game, color }: { game: GameState; color: string }) {
-  const dispatch = useGame((s) => s.dispatch);
-  const selectedPiece = useGame((s) => s.selectedPiece);
-  const selectPiece = useGame((s) => s.selectPiece);
-  const moved = game.locals.pieces.find((p) => p.id === game.turn.pieceId);
-  const homeName = (home: number) => (home === 20 ? 'Research center' : `${tileTitle(home)} farm`);
-  return (
-    <>
-      <div className="resources">
-        <Res icon="assets/ui/vp_coin.png" value={game.players.locals.vp} label="Victory" />
-        <Res icon="assets/characters/locals.png" value={game.locals.pieces.length} label="Pieces" />
-        <Res icon="assets/structures/research_center.svg" value={researchCenterStanding(game) ? 'Open' : 'Lost'} label="Research" />
-      </div>
-      {game.locals.pieces.length === 0 ? (
-        <Hint color={color}>Every farm and the research center have been lost. The Locals can only pass.</Hint>
-      ) : (
-        <>
-          <p className="section-label">1 · Move one piece</p>
-          {!game.turn.moved ? (
-            <div className="steps">
-              {game.locals.pieces.map((p) => (
-                <button
-                  key={p.id}
-                  className={`action ${selectedPiece === p.id ? 'armed' : ''}`}
-                  style={{ ['--c' as string]: color }}
-                  onClick={() => {
-                    click();
-                    selectPiece(selectedPiece === p.id ? null : p.id);
-                  }}
-                  aria-pressed={selectedPiece === p.id}
-                >
-                  <img src={asset('assets/characters/locals.png')} alt="" />
-                  <span>
-                    <span className="t">{homeName(p.home)} piece</span>
-                    <span className="d" style={{ display: 'block' }}>
-                      Now at {tileTitle(p.tile)} ({p.tile})
-                    </span>
-                  </span>
-                  <ChevronRight size={18} aria-hidden />
-                </button>
-              ))}
-              <Hint color={color}>{selectedPiece ? 'Now click a lit neighbouring tile on the board.' : 'Pick a piece here or click it on the board.'}</Hint>
-            </div>
-          ) : (
-            <Hint color={color}>
-              <Check size={14} style={{ verticalAlign: -2 }} /> {homeName(moved!.home)} piece moved to {tileTitle(moved!.tile)}.
-            </Hint>
-          )}
-          <p className="section-label">2 · Act where it lands (optional)</p>
-          <div className="steps">
-            <ActionButton
-              color={color}
-              icon="assets/ui/repellent.png"
-              title="Repel vermin"
-              desc={`Safe for Birds. Protects the tile for ${RULES.locals.repellentRounds} rounds.`}
-              cost={`+${RULES.locals.vpRepel} VP`}
-              reason={validate(game, { type: 'LOCALS_REPEL' })}
-              onClick={() => dispatch({ type: 'LOCALS_REPEL' })}
-            />
-            <ActionButton
-              color={color}
-              icon="assets/structures/farm.png"
-              title="Restore the land"
-              desc="Heal a tile harmed by pesticide so Birds can return."
-              cost={`+${RULES.locals.vpRestore} VP`}
-              reason={validate(game, { type: 'LOCALS_RESTORE' })}
-              onClick={() => dispatch({ type: 'LOCALS_RESTORE' })}
-            />
-            <ActionButton
-              color={color}
-              icon="assets/structures/egg.png"
-              title="Collect an egg"
-              desc="Carry it to the Juliet Rice Wichman Botanical Research Center."
-              cost={`+${RULES.locals.vpCollectEgg} VP`}
-              reason={validate(game, { type: 'LOCALS_COLLECT_EGG' })}
-              onClick={() => dispatch({ type: 'LOCALS_COLLECT_EGG' })}
-            />
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
-/* -------------------------------------------------------------- Corpteva */
-function CorptevaDock({ game, color }: { game: GameState; color: string }) {
-  const dispatch = useGame((s) => s.dispatch);
-  const mode = useGame((s) => s.mode);
-  const setMode = useGame((s) => s.setMode);
-  const c = game.corpteva;
-  const cost = currentFactoryCost(game);
-  const canBuildSomewhere = TILE_IDS.some((t) => validate(game, { type: 'CORP_BUILD_FACTORY', tile: t }) === null);
-  const buildReason = game.turn.built
-    ? null
-    : canBuildSomewhere
-      ? null
-      : validate(game, { type: 'CORP_BUILD_FACTORY', tile: TILE_IDS.find((t) => t !== 6 && !game.tiles[t].factory) ?? 1 });
-  return (
-    <>
-      <div className="resources">
-        <Res icon="assets/ui/vp_coin.png" value={game.players.corpteva.vp} label="Victory" />
-        <Res icon="assets/ui/coins.png" value={c.coins} label="Coins" />
-        <Res icon="assets/ui/pesticide.png" value={c.pesticide} label="Pesticide" />
-        <Res icon="assets/structures/factory.png" value={c.factories.length} label="Factories" />
-      </div>
-      <div className="paper-inset" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
-        <TrendingUp color={FACTION_COLOR.corpteva} aria-hidden />
-        <span style={{ fontSize: 13, fontWeight: 700 }}>
-          Open market: <b style={{ fontFamily: 'var(--font-display)', fontSize: 18 }}>{c.marketPrice}</b> coin{c.marketPrice === 1 ? '' : 's'} per pesticide
-        </span>
-      </div>
-      <p className="section-label">This turn</p>
-      <div className="steps">
-        <ActionButton
-          color={color}
-          icon="assets/structures/factory.png"
-          title={mode === 'build' ? 'Choose a site on the board…' : 'Build a factory'}
-          desc={
-            c.turnsTaken === 0
-              ? 'Required on your first turn. Destroys whatever is on the tile.'
-              : 'Destroys whatever is on the tile. White-lit sites will be challenged by the Locals.'
-          }
-          cost={cost === 0 ? 'Free' : `${cost} coins`}
-          done={game.turn.built}
-          armed={mode === 'build'}
-          reason={buildReason}
-          onClick={() => setMode(mode === 'build' ? 'default' : 'build')}
-        />
-        <ActionButton
-          color={color}
-          icon="assets/ui/coins.png"
-          title="Sell to the open market"
-          desc="Sell 1 pesticide at today’s price."
-          cost={`+${c.marketPrice}`}
-          reason={validate(game, { type: 'CORP_SELL_MARKET' })}
-          onClick={() => dispatch({ type: 'CORP_SELL_MARKET' })}
-        />
-      </div>
-      <Hint color={color}>Tourists may buy your pesticide on their turn: +{RULES.corpteva.touristSalePrice} coin each.</Hint>
-    </>
-  );
-}
-
-/* -------------------------------------------------------------- Tourists */
-function TouristsDock({ game, color }: { game: GameState; color: string }) {
-  const dispatch = useGame((s) => s.dispatch);
-  const mode = useGame((s) => s.mode);
-  const setMode = useGame((s) => s.setMode);
-  const tr = game.tourists;
-  const here = tr.tile;
-  const a = ATTRACTIONS[here];
-  const canSpray = TILE_IDS.some((t) => validate(game, { type: 'TOURIST_SPRAY', tile: t }) === null);
-  const sprayReason = game.turn.sprayed ? null : canSpray ? null : tr.pesticide < 1 ? 'The Tourists have no pesticide.' : 'No vermin here or next door.';
-  return (
-    <>
-      <div className="resources">
-        <Res icon="assets/ui/vp_coin.png" value={game.players.tourists.vp} label="Victory" />
-        <Res icon="assets/ui/coins.png" value={tr.coins} label="Coins" />
-        <Res icon="assets/ui/pesticide.png" value={tr.pesticide} label="Pesticide" />
-      </div>
-      <p className="section-label">This turn</p>
-      <div className="steps">
-        <ActionButton
-          color={color}
-          icon="assets/ui/pesticide.png"
-          title="Buy pesticide from Corpteva"
-          desc={`Corpteva has ${game.corpteva.pesticide} in stock.`}
-          cost={`${RULES.tourists.pesticidePrice} coin`}
-          done={game.turn.bought}
-          reason={validate(game, { type: 'TOURIST_BUY_PESTICIDE' })}
-          onClick={() => dispatch({ type: 'TOURIST_BUY_PESTICIDE' })}
-        />
-        <ActionButton
-          color={color}
-          icon="assets/characters/tourist.png"
-          title="Travel"
-          desc={game.turn.moved ? `Arrived at ${tileTitle(here)}` : 'Click a lit neighbouring tile. Vermin block the way.'}
-          done={game.turn.moved}
-          armed={!game.turn.moved && mode === 'default'}
-        />
-        <ActionButton
-          color={color}
-          icon="assets/ui/pesticide.png"
-          title={mode === 'spray' ? 'Choose a vermin tile…' : 'Spray pesticide'}
-          desc="Clears vermin here or next door — but poisons the land for Birds, and destroys farms on or beside it."
-          done={game.turn.sprayed}
-          armed={mode === 'spray'}
-          reason={sprayReason}
-          onClick={() => setMode(mode === 'spray' ? 'default' : 'spray')}
-        />
-        <ActionButton
-          color={color}
-          icon="assets/ui/vp_coin.png"
-          title={a ? `Visit ${tileTitle(here)}` : 'Visit an attraction'}
-          desc={a ? 'Pay the entry fee.' : 'Travel to an attraction first.'}
-          cost={a ? `${a.cost}c → ${a.vp} VP` : undefined}
-          done={game.turn.visited}
-          reason={validate(game, { type: 'TOURIST_VISIT' })}
-          onClick={() => dispatch({ type: 'TOURIST_VISIT' })}
-        />
-      </div>
-      <p className="section-label">Itinerary</p>
-      <div className="stat-row">
-        {Object.keys(ATTRACTIONS)
-          .map(Number)
-          .map((id) => {
-            const seen = tr.visited.includes(id);
-            return (
-              <span className="chip" key={id} style={seen ? { background: 'var(--paper-2)', textDecoration: 'line-through' } : undefined} title={`${ATTRACTIONS[id].cost} coin(s), ${ATTRACTIONS[id].vp} VP`}>
-                {seen && <Check size={13} />} {id} · {tileTitle(id)}
-              </span>
-            );
-          })}
-      </div>
-    </>
   );
 }

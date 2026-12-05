@@ -10,8 +10,12 @@ export interface Settings {
   reducedMotion: boolean;
   /** Show a full-screen hand-over card between turns (shared-device play). */
   turnCards: boolean;
-  /** Show Waiʻaleʻale's tutorial guidance in the first two rounds. */
+  /** Show Waiʻaleʻale's and the factions' tutorial lines (writers' text) in the first two rounds. */
   guided: boolean;
+  /** Detailed turn guidance (explanations, first-time tips). Off = only the essential next step. */
+  guideDetail: boolean;
+  /** First-time mechanic tips already acknowledged on this device. */
+  seenTips: string[];
   set: (patch: Partial<Omit<Settings, 'set'>>) => void;
 }
 
@@ -29,6 +33,8 @@ export const useSettings = create<Settings>()(
       reducedMotion: !!prefersReducedMotion,
       turnCards: true,
       guided: true,
+      guideDetail: true,
+      seenTips: [],
       set: (patch) => set(patch),
     }),
     { name: 'kauai-haven.settings.v1', version: 1 },
