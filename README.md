@@ -1,75 +1,45 @@
-# React + TypeScript + Vite
+# Kauaʻi Haven
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A four-player asymmetrical digital board game set on the island of Kauaʻi, made for the Decolonial Game Design course (Fall 2026). Birds, Locals, Corpteva and Tourists share one island while vermin spread across it; the first faction to 10 victory points wins.
 
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+## Play
+```powershell
+npm install
+npm run dev
 ```
+Open the printed URL, press any key, choose **New game**, and pass the device between the four players. First-time players can leave *Waiʻaleʻale's guidance* on for rounds 1–2.
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+### Controls
+| Action | Mouse | Keyboard |
+|---|---|---|
+| Act on a lit tile | Click it | Action panel → "Choose a lit tile by name" |
+| Pan / zoom | Drag / scroll wheel or the ± buttons | `+` `-`, `0` shows the whole island |
+| Inspect a tile | Hover | Focus a tile name in the picker |
+| Continue a hand-over card | Begin turn | `Enter` / `Space` |
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Factions
+- **Birds** (start at 7 VP) — fly anywhere open, build nests, lay eggs; each hatch is +1 VP.
+- **Locals** — move one piece a turn to repel vermin, restore pesticide-harmed land, or carry eggs to the research center (+1 VP each).
+- **Corpteva** — earn coins, produce pesticide, sell it, and build factories (+3 VP each); building next to the Locals triggers a dice challenge.
+- **Tourists** — 12 coins to buy pesticide and visit attractions (1 VP each; Waiʻaleʻale 5 VP).
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+Full rules: in-game **How to play**, or [docs/GAME_SPECIFICATION.md](docs/GAME_SPECIFICATION.md). Values the team has not finalised are listed in [docs/RULE_CONFLICTS.md](docs/RULE_CONFLICTS.md) and live in [src/engine/config.ts](src/engine/config.ts).
 
+## Architecture
+- `src/engine/` — pure TypeScript rules engine (seeded RNG, validation with player-facing reasons, versioned saves).
+- `src/game/BoardScene.ts` — Phaser 4 renderer of the team's board; reads state, never owns it.
+- `src/store/` — Zustand stores bridging engine, React and Phaser.
+- `src/screens/`, `src/components/` — React interface. `src/audio/` — Web Audio manager.
+- `scripts/` — Python asset pipeline and Edge-based browser checks.
+
+```powershell
+npm test         # 40 engine tests
+npm run lint
+npm run build
 ```
+Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Credits
+Project leads Eliane Bettocchi and Evan Torner · Art & Assets Grace Mangiacarne, Julia Semple, Brooke Stephenson · Programming Maria Malik · Mechanics & Systems Carter James · Writing Zach Shultz, Elise Meyer · Cultural Research & Outreach Farangiz Khabibullaeva, Swastik Sapkota.
+
+Fonts: Comfortaa and Fraunces (SIL OFL). Audio is synthesized in the browser; see [docs/AUDIO_MANIFEST.md](docs/AUDIO_MANIFEST.md).

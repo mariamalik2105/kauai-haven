@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Check, ChevronRight, TrendingUp } from 'lucide-react';
-import { useGame } from '../store/gameStore';
+import { highlightTargets, useGame } from '../store/gameStore';
 import { ATTRACTIONS, RULES } from '../engine/config';
 import { activeFaction, currentFactoryCost, legalActions, researchCenterStanding, validate } from '../engine/game';
 import type { GameAction, GameState } from '../engine/types';
@@ -95,6 +95,7 @@ export function ActionDock({ game }: { game: GameState }) {
         {f === 'locals' && <LocalsDock game={game} color={color} />}
         {f === 'corpteva' && <CorptevaDock game={game} color={color} />}
         {f === 'tourists' && <TouristsDock game={game} color={color} />}
+        <TargetPicker game={game} color={color} />
       </div>
       <div className="dock-foot">
         <button className="btn faction" style={{ ['--c' as string]: color }} onClick={endTurn} disabled={!!endReason} title={endReason ?? undefined}>
@@ -128,6 +129,36 @@ export function ActionDock({ game }: { game: GameState }) {
         </Modal>
       )}
     </aside>
+  );
+}
+
+/** Keyboard/screen-reader alternative to clicking lit tiles on the board. */
+function TargetPicker({ game, color }: { game: GameState; color: string }) {
+  const mode = useGame((s) => s.mode);
+  const selectedPiece = useGame((s) => s.selectedPiece);
+  const clickTile = useGame((s) => s.clickTile);
+  const setHover = useGame((s) => s.setHover);
+  const targets = highlightTargets(game, mode, selectedPiece);
+  if (!targets.length) return null;
+  return (
+    <details className="picker">
+      <summary>Choose a lit tile by name ({targets.length})</summary>
+      <div className="stat-row" style={{ marginTop: 8 }}>
+        {targets.map((t) => (
+          <button
+            key={t}
+            className="chip"
+            style={{ cursor: 'pointer', borderColor: color }}
+            onClick={() => clickTile(t)}
+            onFocus={() => setHover(t)}
+            onMouseEnter={() => setHover(t)}
+            onBlur={() => setHover(null)}
+          >
+            {t} · {tileTitle(t)}
+          </button>
+        ))}
+      </div>
+    </details>
   );
 }
 

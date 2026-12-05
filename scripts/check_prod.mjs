@@ -1,0 +1,24 @@
+// Smoke test of the production build: title → menu → setup → game, screenshots + console errors.
+import { chromium } from 'playwright-core';
+const url = process.argv[2] ?? 'http://localhost:5200/';
+const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+const errors = [];
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('requestfailed', (r) => errors.push('failed ' + r.url()));
+await page.goto(url, { waitUntil: 'networkidle' });
+await page.keyboard.press('Enter');
+await page.getByRole('button', { name: /New game/ }).click();
+await page.getByRole('button', { name: /Begin on Kaua/ }).click();
+await page.getByRole('button', { name: /Begin turn/ }).click();
+await page.waitForTimeout(2500);
+await page.screenshot({ path: 'docs/extracted/shots/30-prod-game.png' });
+await page.getByRole('button', { name: /Build a factory/ }).click();
+await page.getByText(/Choose a lit tile by name/).click();
+await page.waitForTimeout(300);
+await page.screenshot({ path: 'docs/extracted/shots/31-prod-picker.png' });
+const hasHook = await page.evaluate(() => 'window.__kh' in window || !!window.__kh);
+console.log('dev hook present in prod:', hasHook);
+console.log('errors:', errors.length ? errors.join('\n') : 'none');
+await browser.close();

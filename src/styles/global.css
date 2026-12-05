@@ -336,3 +336,6 @@ h1, h2, h3, .display { font-family: var(--font-display); font-weight: 650; lette
 .wide-modal .howto .rule-card { box-shadow: none; }
 
 .board-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--paper); font-family: var(--font-display); font-size: 24px; background: var(--ocean-deep); }
+
+.picker summary { cursor: pointer; font-weight: 700; font-size: 13px; color: var(--ink-soft); }
+.picker summary:hover { color: var(--ink); }
