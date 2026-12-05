@@ -27,3 +27,9 @@ dist-ssr
 reference/
 .env
 .env.local
+
+.venv/
+__pycache__/
+
+# Extracted copies of private team materials and third-party reference images
+docs/extracted/
