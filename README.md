@@ -12,7 +12,8 @@ Open the printed URL, press any key, choose **New game**, and pass the device be
 ### Controls
 | Action | Mouse | Keyboard |
 |---|---|---|
-| Act on a lit tile | Click it | Action panel → "Choose a lit tile by name" |
+| Act on a lit tile | Click it | Action panel → "Choose a tile by name" |
+| Take back the last action this turn | Back (next to End turn) | `Ctrl+Z` |
 | Cancel a selection (piece, spray, pending choice) | Cancel button above the board | `Esc` |
 | Help for the current turn | Help button | `H` |
 | Pan / zoom | Drag / scroll wheel or the ± buttons | `+` `-`, `0` shows the whole island |
@@ -21,9 +22,9 @@ Open the printed URL, press any key, choose **New game**, and pass the device be
 
 ## Factions
 - **Birds** (start at 7 VP) — fly anywhere open, build nests, lay eggs; each hatch is +1 VP.
-- **Locals** — move one piece a turn to repel vermin, restore pesticide-harmed land, or carry eggs to the research center (+1 VP each).
+- **Locals** — move one piece a turn (anywhere, or keep it where it is) to repel vermin, restore pesticide-harmed land, or carry eggs to the research center (+1 VP each).
 - **Corpteva** — earn coins, produce pesticide, sell it, and build factories (+3 VP each); building next to the Locals triggers a dice challenge.
-- **Tourists** — 12 coins to buy pesticide and visit attractions (1 VP each; Waiʻaleʻale 5 VP).
+- **Tourists** — 20 coins to buy pesticide, travel anywhere and visit attractions (tiles 2, 3, 5, 7, 9, 11, 15, 17, 21: 1 VP each; Waiʻaleʻale 5 VP).
 
 Full rules: in-game **How to play**, or [docs/GAME_SPECIFICATION.md](docs/GAME_SPECIFICATION.md). Values the team has not finalised are listed in [docs/RULE_CONFLICTS.md](docs/RULE_CONFLICTS.md) and live in [src/engine/config.ts](src/engine/config.ts).
 

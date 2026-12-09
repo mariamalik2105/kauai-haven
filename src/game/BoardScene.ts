@@ -391,9 +391,17 @@ export class BoardScene extends Phaser.Scene {
         this.tint.fillPoints(this.polyPoints(id), true);
       }
     }
+    // REV7 free movement makes nearly every tile legal: tiles worth going to (task.featured) get the full
+    // glow, the rest only a thin outline so the board stays readable.
+    const featured = task && 'featured' in task ? new Set(task.featured) : null;
     for (const id of targets) {
       const risky = f === 'corpteva' && contestedStructures(game, id).length > 0;
       const pts = this.polyPoints(id);
+      if (featured && !featured.has(id)) {
+        this.hl.lineStyle(3, color, 0.6 + boost * 0.4);
+        this.hl.strokePoints(pts, true);
+        continue;
+      }
       this.hl.fillStyle(risky ? 0xffffff : color, (reduced ? 0.22 : 0.12 + 0.14 * wave) + boost * 0.25);
       this.hl.fillPoints(pts, true);
       this.hl.lineStyle(11, 0x1f2a28, 0.45); // dark halo: contrast on any terrain

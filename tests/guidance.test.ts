@@ -77,22 +77,34 @@ describe('Locals: piece selection and movement', () => {
     expect(out.kind).toBe('reject');
     if (out.kind === 'reject') {
       expect(out.reason).toMatch(/Select one of your pieces/);
-      expect(out.hint).toMatch(/Kīlauea farm piece/); // tile 2 is next to the piece on tile 1
+      expect(out.hint).toMatch(/circled pieces first/);
     }
   });
-  it('clicking a piece selects it; clicking it again puts it down', () => {
+  it('clicking a piece selects it; clicking its own tile again keeps it there (REV7)', () => {
     const g = locals();
     const sel = resolveTileClick(g, NO_SELECTION, 1);
     expect(sel).toMatchObject({ kind: 'select', pieceId: 'L1' });
     const ui: UiSelection = { spraying: false, selectedPiece: 'L1' };
-    expect(resolveTileClick(g, ui, 1).kind).toBe('deselect');
-    expect(tilePreview(g, ui, 1).verb).toMatch(/Put the Kīlauea farm piece down/);
+    expect(resolveTileClick(g, ui, 1)).toEqual({ kind: 'dispatch', action: { type: 'LOCALS_MOVE', pieceId: 'L1', tile: 1 } });
+    expect(tilePreview(g, ui, 1).verb).toMatch(/Keep the Kīlauea farm piece here/);
   });
-  it('a non-adjacent destination is rejected with both tile names', () => {
+  it('any tile is a destination; a tile holding another piece switches to it (REV7)', () => {
     const g = locals();
-    const out = resolveTileClick(g, { spraying: false, selectedPiece: 'L1' }, 24);
-    expect(out.kind).toBe('reject');
-    if (out.kind === 'reject') expect(out.reason).toMatch(/Waiʻaleʻale is not next to this piece at Kīlauea/);
+    const ui: UiSelection = { spraying: false, selectedPiece: 'L1' };
+    expect(resolveTileClick(g, ui, 24)).toEqual({ kind: 'dispatch', action: { type: 'LOCALS_MOVE', pieceId: 'L1', tile: 24 } });
+    expect(resolveTileClick(g, ui, 4)).toMatchObject({ kind: 'select', pieceId: 'L4' });
+    expect(tilePreview(g, ui, 4).verb).toMatch(/Switch to the Hanalei farm piece/);
+    const task = turnGuide(g, ui).boardTask;
+    expect(task?.kind).toBe('move-piece');
+    if (task?.kind === 'move-piece') expect(task.targets).toHaveLength(24);
+  });
+  it('tiles with something to do are featured for the selected piece', () => {
+    let g = locals();
+    g = structuredClone(g);
+    g.tiles[18].vermin = true;
+    g = structuredClone(g);
+    const task = turnGuide(g, { spraying: false, selectedPiece: 'L1' }).boardTask;
+    expect(task?.kind === 'move-piece' && task.featured).toEqual([18]);
   });
   it('a legal destination moves the piece, and the guide then offers only what fits the landing tile', () => {
     let g = locals();
@@ -154,9 +166,10 @@ describe('Tourists', () => {
     expect(resolveTileClick(g, spraying, nb).kind).toBe('confirm');
     expect(tilePreview(g, spraying, nb).effects.join(' ')).toMatch(/Destroys the Kapaʻa farm/);
   });
-  it('the guide names the nearest affordable attraction', () => {
+  it('the guide lists the attractions still open, most valuable first', () => {
     const g = toTourists();
-    expect(turnGuide(g).detail).toMatch(/Nearest attraction you can afford/);
+    expect(turnGuide(g).detail).toMatch(/You have 20 coins\. Attractions open to you: Waiʻaleʻale \(5c → \+5 VP\)/);
+    expect(turnGuide(g).detail).not.toMatch(/Nearest attraction you can afford/);
   });
 });
 
@@ -300,21 +313,61 @@ describe('turns with nothing (or only ending) left', () => {
 });
 
 describe('vermin and pesticide refusals name the problem', () => {
-  it('Birds cannot land on pesticide; Tourists cannot enter vermin', () => {
+  it('Birds cannot land on pesticide; Tourists may enter vermin but are told they cannot visit there', () => {
     let g = toTourists();
     g = structuredClone(g);
-    const nb = legalTargets(g, 'TOURIST_MOVE')[0];
-    g.tiles[nb].vermin = true;
+    g.tiles[9].vermin = true;
     g.tiles[15].pesticide = true;
     g = structuredClone(g);
-    const t = resolveTileClick(g, NO_SELECTION, nb);
-    expect(t.kind).toBe('reject');
-    if (t.kind === 'reject') expect(t.reason).toMatch(/vermin/);
+    expect(resolveTileClick(g, NO_SELECTION, 9).kind).toBe('dispatch');
+    expect(tilePreview(g, NO_SELECTION, 9).effects.join(' ')).toMatch(/cannot be visited/);
+    const task = turnGuide(g).boardTask;
+    expect(task?.kind === 'travel' && task.featured).not.toContain(9);
     g = act(g, { type: 'END_TURN' });
     g = act(g, { type: 'LOCALS_MOVE', pieceId: 'L1', tile: ADJACENCY[1][0] });
     g = act(g, { type: 'END_TURN' });
     const b = resolveTileClick(g, NO_SELECTION, 15);
     expect(b.kind).toBe('reject');
     if (b.kind === 'reject') expect(b.reason).toMatch(/pesticide until the Locals restore it/);
+  });
+});
+
+describe('REV7 Back button (store undo)', () => {
+  it('takes back actions one at a time within a turn, and End turn clears the history', async () => {
+    const { useGame } = await import('../src/store/gameStore');
+    const st = useGame.getState();
+    st.newGame({}, 1);
+    const g0 = useGame.getState().game!;
+    expect(useGame.getState().undoStack).toHaveLength(0);
+    const site = TILE_IDS.find((t) => contestedStructures(g0, t).length === 0 && validate(g0, { type: 'CORP_BUILD_FACTORY', tile: t }) === null)!;
+    expect(useGame.getState().dispatch({ type: 'CORP_BUILD_FACTORY', tile: site })).toBe(true);
+    expect(useGame.getState().dispatch({ type: 'CORP_SELL_MARKET' }) || true).toBe(true);
+    const depth = useGame.getState().undoStack.length;
+    expect(depth).toBeGreaterThanOrEqual(1);
+    for (let i = 0; i < depth; i++) useGame.getState().undo();
+    const back = useGame.getState().game!;
+    expect(back.turn.built).toBe(false);
+    expect(back.tiles[site].factory).toBe(false);
+    expect(back.corpteva).toEqual(g0.corpteva);
+    expect(back.eventSeq).toBeGreaterThan(g0.eventSeq); // board never replays old events
+    expect(back.events).toEqual([]);
+    useGame.getState().undo(); // nothing left: explains instead of changing state
+    expect(useGame.getState().game).toBe(back);
+    expect(useGame.getState().feedback?.tone).toBe('warn');
+    useGame.getState().dispatch({ type: 'CORP_BUILD_FACTORY', tile: site });
+    useGame.getState().dispatch({ type: 'END_TURN' });
+    expect(useGame.getState().undoStack).toHaveLength(0);
+  });
+  it('a dice challenge cannot be taken back', async () => {
+    const { useGame, DICE_UNDO_LOCK } = await import('../src/store/gameStore');
+    useGame.getState().newGame({}, 1);
+    const g0 = useGame.getState().game!;
+    const contested = TILE_IDS.find((t) => contestedStructures(g0, t).length > 0 && validate(g0, { type: 'CORP_BUILD_FACTORY', tile: t }) === null)!;
+    useGame.getState().dispatch({ type: 'CORP_BUILD_FACTORY', tile: contested });
+    const after = useGame.getState().game!;
+    expect(after.lastDice).not.toBeNull();
+    useGame.getState().undo();
+    expect(useGame.getState().game).toBe(after);
+    expect(useGame.getState().feedback?.text).toBe(DICE_UNDO_LOCK);
   });
 });

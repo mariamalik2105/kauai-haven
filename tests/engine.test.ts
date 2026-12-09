@@ -80,13 +80,14 @@ describe('setup (DEC1)', () => {
     expect(g.tiles[1].structure).toBe('farm');
     expect(g.tiles[20].structure).toBe('research');
   });
-  it('corpteva starts on tile 6 with 1 pesticide', () => {
+  it('corpteva starts on tile 6 with 1 pesticide (+1 produced on its first turn, REV7)', () => {
     expect(g.tiles[6].factory).toBe(true);
-    expect(g.corpteva.pesticide).toBe(1);
+    expect(RULES.corpteva.startPesticide).toBe(1);
+    expect(g.corpteva.pesticide).toBe(2);
   });
-  it('tourists start on tile 10 with 12 coins', () => {
+  it('tourists start on tile 10 with 20 coins (REV7)', () => {
     expect(g.tourists.tile).toBe(10);
-    expect(g.tourists.coins).toBe(12);
+    expect(g.tourists.coins).toBe(20);
   });
   it('vermin start on exactly 2 tiles, never 1, 4, 10 or 20', () => {
     for (let seed = 0; seed < 200; seed++) {
@@ -99,9 +100,10 @@ describe('setup (DEC1)', () => {
   it('is deterministic for a seed', () => {
     expect(createGame({ seed: 9 }).tiles).toEqual(createGame({ seed: 9 }).tiles);
   });
-  it('first turn is Corpteva and they receive income', () => {
+  it('first turn is Corpteva and they receive income and 1 pesticide from round 1 (REV7)', () => {
     expect(activeFaction(g)).toBe('corpteva');
     expect(g.corpteva.coins).toBe(RULES.corpteva.startCoins + RULES.corpteva.incomePerTurn);
+    expect(g.corpteva.pesticide).toBe(RULES.corpteva.startPesticide + 1);
   });
 });
 
@@ -160,6 +162,19 @@ describe('Corpteva', () => {
     expect(s.tiles[16].nest).toBe(false);
     expect(s.tiles[16].egg).toBeNull();
   });
+  it('the dice challenge is fair: each side wins about half the time (REV7 question)', () => {
+    let corp = 0;
+    let n = 0;
+    for (let seed = 1; seed <= 2000; seed++) {
+      const r = applyAction(cleanGame(seed), { type: 'CORP_BUILD_FACTORY', tile: 2 });
+      if (!r.state.lastDice) continue;
+      n++;
+      if (r.state.lastDice.winner === 'corpteva') corp++;
+    }
+    expect(n).toBe(2000);
+    expect(corp / n).toBeGreaterThan(0.46);
+    expect(corp / n).toBeLessThan(0.54);
+  });
   it('factory next to a farm triggers a dice challenge with a decisive result', () => {
     for (let seed = 0; seed < 40; seed++) {
       const g = cleanGame(seed);
@@ -184,10 +199,10 @@ describe('Corpteva', () => {
     g.corpteva.marketPrice = 2;
     const s = act(g, { type: 'CORP_SELL_MARKET' });
     expect(s.corpteva.coins).toBe(g.corpteva.coins + 2);
-    expect(s.corpteva.pesticide).toBe(0);
+    expect(s.corpteva.pesticide).toBe(g.corpteva.pesticide - 1);
     expect(validate(s, { type: 'CORP_SELL_MARKET' })).toBeTruthy();
   });
-  it('receives income each turn and production from round 2', () => {
+  it('receives income and 1 pesticide every turn, whatever happened (REV7)', () => {
     let g = cleanGame();
     g = act(g, { type: 'CORP_BUILD_FACTORY', tile: 16 });
     const before = { ...g.corpteva };
@@ -202,24 +217,39 @@ describe('Tourists', () => {
   it('buy pesticide from Corpteva for 1 coin; Corpteva earns 1 coin', () => {
     const g = toTourists();
     const s = act(g, { type: 'TOURIST_BUY_PESTICIDE' });
-    expect(s.tourists.coins).toBe(11);
+    expect(s.tourists.coins).toBe(RULES.tourists.startCoins - 1);
     expect(s.tourists.pesticide).toBe(1);
     expect(s.corpteva.pesticide).toBe(g.corpteva.pesticide - 1);
     expect(s.corpteva.coins).toBe(g.corpteva.coins + 1);
     expect(validate(s, { type: 'TOURIST_BUY_PESTICIDE' })).toBeTruthy();
   });
-  it('travel to adjacent tiles only, and never into vermin', () => {
+  it('travel to any tile, vermin tiles included, but not stay put (REV7)', () => {
     const g = toTourists();
-    expect(validate(g, { type: 'TOURIST_MOVE', tile: 24 })).toBeTruthy();
+    expect(validate(g, { type: 'TOURIST_MOVE', tile: 24 })).toBeNull();
     g.tiles[9].vermin = true;
-    expect(validate(g, { type: 'TOURIST_MOVE', tile: 9 })).toMatch(/vermin/);
-    expect(validate(g, { type: 'TOURIST_MOVE', tile: 11 })).toBeNull();
+    expect(validate(g, { type: 'TOURIST_MOVE', tile: 9 })).toBeNull();
+    expect(validate(g, { type: 'TOURIST_MOVE', tile: 10 })).toMatch(/already here/);
+    const moved = act(g, { type: 'TOURIST_MOVE', tile: 24 });
+    expect(validate(moved, { type: 'TOURIST_MOVE', tile: 2 })).toMatch(/already travelled/);
+  });
+  it('score only on tiles 2, 3, 5, 7, 9, 11, 15, 17, 21, 24 (REV7)', () => {
+    expect(Object.keys(ATTRACTIONS).map(Number)).toEqual([2, 3, 5, 7, 9, 11, 15, 17, 21, 24]);
+    let g = toTourists();
+    g = act(g, { type: 'TOURIST_MOVE', tile: 17 });
+    expect(validate(g, { type: 'TOURIST_VISIT' })).toBeNull();
+    let h = toTourists();
+    h = act(h, { type: 'TOURIST_MOVE', tile: 13 });
+    expect(validate(h, { type: 'TOURIST_VISIT' })).toMatch(/no attraction/);
+    let v = toTourists();
+    v.tiles[9].vermin = true;
+    v = act(v, { type: 'TOURIST_MOVE', tile: 9 });
+    expect(validate(v, { type: 'TOURIST_VISIT' })).toMatch(/Vermin/);
   });
   it('visit attractions once, paying cost for VP', () => {
     let g = toTourists();
     g = act(g, { type: 'TOURIST_MOVE', tile: 11 });
     g = act(g, { type: 'TOURIST_VISIT' });
-    expect(g.tourists.coins).toBe(12 - ATTRACTIONS[11].cost);
+    expect(g.tourists.coins).toBe(RULES.tourists.startCoins - ATTRACTIONS[11].cost);
     expect(g.players.tourists.vp).toBe(ATTRACTIONS[11].vp);
     expect(validate(g, { type: 'TOURIST_VISIT' })).toBeTruthy();
   });
@@ -249,13 +279,25 @@ describe('Locals', () => {
   const toLocals = () => advanceTo(finishTurn(cleanGame()), 'locals');
   it('must move a piece before ending the turn', () => {
     const g = toLocals();
-    expect(validate(g, { type: 'END_TURN' })).toMatch(/Move/);
+    expect(validate(g, { type: 'END_TURN' })).toMatch(/Choose one of your pieces/);
   });
-  it('move one piece one adjacent tile per turn', () => {
+  it('move one piece to any tile per turn (REV7)', () => {
     let g = toLocals();
-    expect(validate(g, { type: 'LOCALS_MOVE', pieceId: 'L1', tile: 24 })).toBeTruthy();
-    g = act(g, { type: 'LOCALS_MOVE', pieceId: 'L1', tile: 2 });
+    expect(validate(g, { type: 'LOCALS_MOVE', pieceId: 'L1', tile: 24 })).toBeNull();
+    g = act(g, { type: 'LOCALS_MOVE', pieceId: 'L1', tile: 24 });
+    expect(g.locals.pieces.find((p) => p.id === 'L1')!.tile).toBe(24);
     expect(validate(g, { type: 'LOCALS_MOVE', pieceId: 'L4', tile: 5 })).toMatch(/already moved/);
+    expect(validate(g, { type: 'END_TURN' })).toBeNull();
+  });
+  it('a piece may stay where it is and act there (REV7)', () => {
+    let g = toLocals();
+    g.tiles[4].vermin = true;
+    expect(validate(g, { type: 'LOCALS_MOVE', pieceId: 'L4', tile: 4 })).toBeNull();
+    g = act(g, { type: 'LOCALS_MOVE', pieceId: 'L4', tile: 4 });
+    expect(g.log.at(-1)!.text).toMatch(/stays at/);
+    g = act(g, { type: 'LOCALS_REPEL' });
+    expect(g.tiles[4].vermin).toBe(false);
+    expect(validate(g, { type: 'END_TURN' })).toBeNull();
   });
   it('repel vermin for 1 VP; repellent blocks re-infestation for 3 rounds', () => {
     let g = toLocals();
@@ -345,13 +387,13 @@ describe('Birds', () => {
 });
 
 describe('Vermin', () => {
-  it('spread to 2 adjacent tiles each round from round 2', () => {
+  it('spread to 1 adjacent tile each round from round 2 (REV7)', () => {
     let g = cleanGame(5);
     g.tiles[16].vermin = true;
     g = advanceTo(finishTurn(g), 'corpteva'); // round 2 begins
     expect(g.round).toBe(2);
     const v = TILE_IDS.filter((id) => g.tiles[id].vermin);
-    expect(v.length).toBe(3);
+    expect(v.length).toBe(2);
     for (const id of v) if (id !== 16) expect(ADJACENCY[16]).toContain(id);
   });
   it('are stopped by pesticide and destroy nests they spread into', () => {

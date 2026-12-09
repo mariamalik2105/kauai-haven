@@ -16,6 +16,7 @@ import { ADJACENCY, TILE_IDS } from '../data/tiles';
 import { FACTION_FACTS } from '../data/factionFacts';
 import { turnGuide } from '../engine/guidance';
 import { FACTION_COLOR } from '../styles/theme';
+import { RULES } from '../engine/config';
 import { tileTitle } from '../data/tiles';
 import { audio } from '../audio/AudioManager';
 
@@ -32,6 +33,7 @@ export function GameScreen() {
   const zoom = useGame((s) => s.zoom);
 
   const cancelSelection = useGame((s) => s.cancelSelection);
+  const undo = useGame((s) => s.undo);
 
   // keyboard: +/- zoom, 0 recenter, Esc cancels the current selection, H opens help
   useEffect(() => {
@@ -40,6 +42,11 @@ export function GameScreen() {
       const dialogOpen = !!document.querySelector('.overlay');
       if (e.key === 'Escape' && !dialogOpen) cancelSelection();
       if (dialogOpen) return;
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+        e.preventDefault();
+        undo();
+        return;
+      }
       if (e.key === '+' || e.key === '=') zoom(0.15);
       if (e.key === '-') zoom(-0.15);
       if (e.key === '0') recenter();
@@ -47,7 +54,7 @@ export function GameScreen() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [zoom, recenter, cancelSelection]);
+  }, [zoom, recenter, cancelSelection, undo]);
 
   if (!game) return null;
   return (
@@ -130,10 +137,29 @@ function TurnCues({ game }: { game: GameState }) {
   return null;
 }
 
+/** REV7: make the vermin's once-a-round spread obvious to every player, not only the first of the round. */
+function VerminNote({ game }: { game: GameState }) {
+  const v = RULES.vermin;
+  const rate = `${v.spreadPerRound} neighbouring tile${v.spreadPerRound === 1 ? '' : 's'}`;
+  let text: string;
+  if (game.round < v.firstSpreadRound) text = `Vermin start spreading in round ${v.firstSpreadRound}: ${rate} at the start of each round.`;
+  else {
+    const spread = game.log.filter((e) => e.round === game.round && e.faction === 'vermin' && e.text.startsWith('Vermin spread'));
+    text = spread.length
+      ? `${spread.map((e) => e.text).join(' ')} Vermin spread to ${rate} at the start of every round.`
+      : `No new vermin this round: repellent and pesticide held them back. Vermin spread to ${rate} at the start of every round.`;
+  }
+  return (
+    <p className="vermin-note">
+      <img src={asset('assets/characters/vermin.png')} alt="" />
+      <span>{text}</span>
+    </p>
+  );
+}
+
 function islandNews(events: GameEvent[]): string[] {
   const out: string[] = [];
   for (const e of events) {
-    if (e.kind === 'vermin-spread') out.push(`Vermin spread to ${e.tiles.map(tileTitle).join(' and ')}`);
     if (e.kind === 'nest-destroyed' && e.by === 'vermin') out.push(`A nest at ${tileTitle(e.tile)} was overrun`);
     if (e.kind === 'egg-hatched') out.push(`An egg hatched at ${tileTitle(e.tile)}!`);
     if (e.kind === 'market') out.push(`Market price: ${e.price} coin${e.price === 1 ? '' : 's'}`);
@@ -172,6 +198,7 @@ function TurnCard({ game }: { game: GameState }) {
           <span className="tag">Round {game.round}</span>
           <h2 id="turn-title">{name === story.name ? `${possessive(story.name)} turn` : `${name}, you’re up`}</h2>
           {name !== story.name && <p style={{ margin: 0, fontWeight: 700 }}>Playing the {story.name}</p>}
+          <VerminNote game={game} />
           {news.length > 0 && (
             <div className="events">
               {news.map((n) => (
@@ -340,7 +367,7 @@ function DiceChallenge({ game }: { game: GameState }) {
       <div className="dice-row">
         <div className="die-col" style={{ color: FACTION_COLOR.corpteva }}>
           <Die value={shown[0]} rolling={rolling} />
-          Corpteva
+          Corpteva{RULES.corpteva.challengeCorptevaBonus ? ` (+${RULES.corpteva.challengeCorptevaBonus})` : ''}
         </div>
         <div className="die-col" style={{ color: FACTION_COLOR.locals }}>
           <Die value={shown[1]} rolling={rolling} />

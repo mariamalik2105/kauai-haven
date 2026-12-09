@@ -25,7 +25,8 @@ export function PromptBanner({ game }: { game: GameState }) {
   const f = activeFaction(game);
   const guide = turnGuide(game, { spraying, selectedPiece });
   const task = guide.boardTask;
-  const n = task && 'targets' in task ? task.targets.length : null;
+  // With free movement every tile is legal; count the highlighted (worthwhile) ones instead.
+  const n = task && 'featured' in task ? task.featured.length : task && 'targets' in task ? task.targets.length : null;
   const cancellable = spraying || !!selectedPiece || !!pending;
   return (
     <div className="prompt" style={{ ['--c' as string]: FACTION_COLOR[f] }} role="status" aria-live="polite">
@@ -36,7 +37,7 @@ export function PromptBanner({ game }: { game: GameState }) {
       <span className="prompt-text">
         {task && <MousePointerClick size={16} aria-hidden style={{ verticalAlign: -3, marginRight: 6 }} />}
         {guide.headline}
-        {n != null && n > 0 && <span className="prompt-count">{n} lit</span>}
+        {n != null && n > 0 && <span className="prompt-count">{n} {task && 'featured' in task ? 'highlighted' : 'lit'}</span>}
       </span>
       {cancellable && (
         <button className="btn small prompt-cancel" onClick={() => cancel()} title="Cancel (Esc)">

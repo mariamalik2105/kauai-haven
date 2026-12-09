@@ -11,6 +11,8 @@
  *   XLSX  = Written Materials/Kaua'i Haven1203newest.xlsx (Dec 3 tutorial script)
  *   DECK  = Written Materials/12_1 Character Introductions and Game Background.pptx
  *   NOV24 / NOV23 / INIT = earlier systems documents
+ *   REV7  = Program/Revisions to the Online Version -- Dec 7 2026.docx (team playtest revisions;
+ *           newest source — overrides DEC1 where they differ, see RULE_CONFLICTS #26–33)
  */
 import type { FactionId } from './types';
 
@@ -31,8 +33,9 @@ export const RULES = {
     /** DEC1 Vermin: start at 2 random tiles that are not 1, 4, 10 or 20. */
     startCount: 2,
     excludedStartTiles: [1, 4, 10, 20],
-    /** DEC1 Vermin: spread to 2 random adjacent tiles; NOV24: "every round". */
-    spreadPerRound: 2,
+    /** REV7: "Vermin spread 1 space per turn rather than 2" (was DEC1: 2 random adjacent tiles).
+     *  The vermin take their turn once per round, at its start (NOV24 "every round"). */
+    spreadPerRound: 1,
     /** PROVISIONAL: first spread happens at the start of round 2. */
     firstSpreadRound: 2,
     /** XLSX A12: "Vermin will be stopped by pesticide-sprayed tiles". */
@@ -62,8 +65,12 @@ export const RULES = {
     vpCollectEgg: 1,
     /** DEC1 Locals: "1 Repellant applied to a square will last for 3 turns" (counted in rounds). */
     repellentRounds: 3,
-    /** DEC1 Locals: "choose (a) which piece will move to an adjacent tile" — a move is part of every turn. */
+    /** DEC1 Locals: "choose (a) which piece will move" — choosing a piece is part of every turn. */
     mustMove: true,
+    /** REV7: "Locals should also be able to move anywhere on the board" (was DEC1: an adjacent tile). */
+    moveAnywhere: true,
+    /** REV7: "Locals can move to the spot … where they already are — they shouldn't be forced to move". */
+    mayStay: true,
   },
 
   corpteva: {
@@ -75,9 +82,10 @@ export const RULES = {
     startCoins: 0,
     /** DEC1: "they receive 1x COIN per turn". */
     incomePerTurn: 1,
-    /** DECK slide 15 / XLSX F2: "will gain one product per turn". PROVISIONAL: from round 2, so the round-1 stock is the 1 starting unit. */
+    /** DECK slide 15 / XLSX F2: "will gain one product per turn".
+     *  REV7: "Corpteva should be producing 1 Pesticide unit per turn, no matter what" — every Corpteva turn from round 1. */
     pesticidePerTurn: 1,
-    productionStartsRound: 2,
+    productionStartsRound: 1,
     /** DEC1: "Pesticide pays 1x COIN per sale to the Tourists." */
     touristSalePrice: 1,
     /** DEC1: factory "earns them 3 victory points". */
@@ -93,6 +101,9 @@ export const RULES = {
     marketSalesPerTurn: 1,
     /** DEC1L + XLSX I4: factory on/next to a Locals structure triggers a dice challenge. */
     challengeDieSides: 6,
+    /** Added to Corpteva's die in a challenge. 0 = fair d6 vs d6 (DEC1L/XLSX "higher roll wins").
+     *  REV7 asks "Can Corpteva roll higher?" — left at 0 until Mechanics decide (RULE_CONFLICTS #33). */
+    challengeCorptevaBonus: 0,
   },
 
   pesticide: {
@@ -105,18 +116,22 @@ export const RULES = {
   tourists: {
     /** DEC1 Tourists: "Start on the farm in tile 10." */
     startTile: 10,
-    /** DEC1L Cost: "Tourists start with = 12x COIN". */
-    startCoins: 12,
+    /** REV7: "Tourists should have more money – perhaps 20 coins" (was DEC1L Cost: 12). */
+    startCoins: 20,
     /** DEC1 Tourists: offered 1 Pesticide for 1 coin at the start of the turn. */
     pesticidePrice: 1,
-    /** PROVISIONAL: tourists travel one adjacent tile per turn (DEC1 gives no range). */
-    moveRange: 1,
+    /** REV7: "Tourists can move anywhere, but can only score points on specific tiles".
+     *  One trip per turn, to any tile (vermin tiles included; DEC1 only forbids *visiting* them). */
+    moveAnywhere: true,
     /** PROVISIONAL: pesticide may be sprayed on the tourists' tile or an adjacent tile. */
     sprayRange: 1,
   },
 } as const;
 
-/** DEC1 Tourists: attraction costs and rewards. Tiles listed with no price (e.g. 17) are not visitable. */
+/** DEC1 Tourists: attraction costs and rewards.
+ *  REV7: Tourists "can only score points on specific tiles (2, 3, 5, 7, 9, 11, 15, 17, 21, 24)".
+ *  Tile 17 (Red Dirt Waterfall) has no price in any document: PROVISIONAL 1 coin → 1 VP, like the
+ *  other 1-coin attractions (RULE_CONFLICTS #16). */
 export const ATTRACTIONS: Record<number, { cost: number; vp: number }> = {
   2: { cost: 1, vp: 1 },
   3: { cost: 1, vp: 1 },
@@ -125,6 +140,7 @@ export const ATTRACTIONS: Record<number, { cost: number; vp: number }> = {
   9: { cost: 1, vp: 1 },
   11: { cost: 1, vp: 1 },
   15: { cost: 1, vp: 1 },
+  17: { cost: 1, vp: 1 },
   21: { cost: 1, vp: 1 },
   24: { cost: 5, vp: 5 },
 };

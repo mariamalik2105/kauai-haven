@@ -12,6 +12,7 @@ The job is to implement the **team's** design faithfully, not to redesign it.
 - Audio sources the team linked are YouTube/Macaulay pages: **do not download or redistribute them**. The game synthesizes its own audio (`src/audio/`), and accepts licensed drop-in files (see `docs/AUDIO_MANIFEST.md`).
 
 ## Authority of sources (see docs/RULE_CONFLICTS.md)
+0. `Program/Revisions to the Online Version -- Dec 7 2026.docx` ("REV7") — the team's playtest corrections; overrides (1) on the points it covers (RULE_CONFLICTS #26–33).
 1. `Rules and System/December 1 2026 Kauai Haven System - Copy.docx`, top section "Systems Layout for Programming" — mechanics authority.
 2. `Written Materials/Kaua'i Haven1203newest.xlsx` (Dec 3) — tutorial/dialogue authority; its numbers lose to (1) where they conflict.
 3. `Written Materials/12_1 Character Introductions and Game Background.pptx` — character text.

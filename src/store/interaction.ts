@@ -4,6 +4,7 @@
  * rejected clicks never change GameState (the engine is only called with legal actions).
  */
 import { activeFaction, validate } from '../engine/game';
+import { RULES } from '../engine/config';
 import { pieceName, turnGuide, type UiSelection } from '../engine/guidance';
 import type { GameAction, GameState, TileId } from '../engine/types';
 import { ADJACENCY, tileTitle } from '../data/tiles';
@@ -50,22 +51,35 @@ export function resolveTileClick(game: GameState, ui: UiSelection, tile: TileId)
     }
     case 'pick-piece': {
       const here = game.locals.pieces.filter((p) => p.tile === tile);
-      if (here.length) return { kind: 'select', pieceId: here[0].id, message: `${pieceName(game, here[0].id)} selected. Now click a lit neighbouring tile.` };
+      if (here.length)
+        return {
+          kind: 'select',
+          pieceId: here[0].id,
+          message: RULES.locals.moveAnywhere
+            ? `${pieceName(game, here[0].id)} selected. Click any tile to move it${RULES.locals.mayStay ? ', or its own tile to keep it here' : ''}.`
+            : `${pieceName(game, here[0].id)} selected. Now click a lit neighbouring tile.`,
+        };
       const near = game.locals.pieces.filter((p) => validate(game, { type: 'LOCALS_MOVE', pieceId: p.id, tile }) === null);
       return {
         kind: 'reject',
         reason: 'Select one of your pieces before choosing a destination.',
-        hint: near.length
-          ? `${near.map((p) => `The ${pieceName(game, p.id)}`).join(' or ')} can reach ${name}: click ${near.length > 1 ? 'one of them' : 'it'} first.`
-          : `No Locals piece is next to ${name}. Your pieces are circled on the board.`,
+        hint: RULES.locals.moveAnywhere
+          ? `Click one of your circled pieces first, then ${name}.`
+          : near.length
+            ? `${near.map((p) => `The ${pieceName(game, p.id)}`).join(' or ')} can reach ${name}: click ${near.length > 1 ? 'one of them' : 'it'} first.`
+            : `No Locals piece is next to ${name}. Your pieces are circled on the board.`,
       };
     }
     case 'move-piece': {
       const action: GameAction = { type: 'LOCALS_MOVE', pieceId: task.pieceId, tile };
       const reason = validate(game, action);
-      if (!reason) return { kind: 'dispatch', action };
       const here = game.locals.pieces.filter((p) => p.tile === tile);
       const selected = game.locals.pieces.find((p) => p.id === task.pieceId);
+      // A tile holding only other Locals pieces switches the selection (that piece could simply act there itself;
+      // moving onto it is still possible from the panel's tile list).
+      if (here.length && selected && selected.tile !== tile)
+        return { kind: 'select', pieceId: here[0].id, message: `${pieceName(game, here[0].id)} selected instead.` };
+      if (!reason) return { kind: 'dispatch', action };
       if (here.length) {
         // Clicking the selected piece's own tile cycles through stacked pieces, then deselects.
         const idx = here.findIndex((p) => p.id === task.pieceId);
@@ -83,7 +97,9 @@ export function resolveTileClick(game: GameState, ui: UiSelection, tile: TileId)
     case 'travel': {
       const action: GameAction = { type: 'TOURIST_MOVE', tile };
       const reason = validate(game, action);
-      return reason ? { kind: 'reject', reason, hint: task.targets.length ? 'Lit tiles are neighbours free of vermin.' : null } : { kind: 'dispatch', action };
+      return reason
+        ? { kind: 'reject', reason, hint: task.targets.length ? (RULES.tourists.moveAnywhere ? 'Click any other tile to travel there.' : 'Lit tiles are neighbours free of vermin.') : null }
+        : { kind: 'dispatch', action };
     }
     case 'spray': {
       const action: GameAction = { type: 'TOURIST_SPRAY', tile };

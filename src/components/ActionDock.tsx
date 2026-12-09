@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Check, ChevronDown, ChevronRight, ChevronUp, CircleSlash, Lightbulb, MousePointerClick, TrendingUp, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, ChevronUp, CircleSlash, Lightbulb, MousePointerClick, TrendingUp, Undo2, X } from 'lucide-react';
 import { highlightTargets, uiSelection, useGame } from '../store/gameStore';
 import { useSettings } from '../store/settingsStore';
 import { ATTRACTIONS, RULES } from '../engine/config';
@@ -139,6 +139,9 @@ export function ActionDock({ game }: { game: GameState }) {
   const selectedPiece = useGame((s) => s.selectedPiece);
   const setSpraying = useGame((s) => s.setSpraying);
   const nudgeBoard = useGame((s) => s.nudgeBoard);
+  const undo = useGame((s) => s.undo);
+  const undoTop = useGame((s) => s.undoStack.at(-1)?.label ?? null);
+  const undoLock = useGame((s) => s.undoLock);
   const detail = useSettings((s) => s.guideDetail);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const guide = turnGuide(game, { spraying, selectedPiece });
@@ -170,8 +173,14 @@ export function ActionDock({ game }: { game: GameState }) {
     const what: Partial<Record<StepId, string>> = {
       fly: `Click one of the ${n} lit tiles to fly there.`,
       build: `Click one of the ${n} lit tiles to choose a factory site.`,
-      travel: `Click one of the ${n} lit neighbouring tiles to travel there.`,
-      move: selectedPiece ? 'Click a lit tile next to the selected piece.' : 'Click one of your circled pieces on the board, or pick one below.',
+      travel: RULES.tourists.moveAnywhere
+        ? 'Click any tile to travel there. Brightly lit tiles are attractions you can still visit.'
+        : `Click one of the ${n} lit neighbouring tiles to travel there.`,
+      move: selectedPiece
+        ? RULES.locals.moveAnywhere
+          ? 'Click any tile to move the selected piece, or its own tile to keep it there.'
+          : 'Click a lit tile next to the selected piece.'
+        : 'Click one of your circled pieces on the board, or pick one below.',
     };
     nudgeBoard(what[step.id] ?? 'Choose a lit tile on the board.');
   };
@@ -242,9 +251,23 @@ export function ActionDock({ game }: { game: GameState }) {
         <TargetPicker game={game} color={color} />
       </div>
       <div className="dock-foot">
-        <button className={`btn faction end-btn ${guide.canEnd ? '' : 'locked'}`} style={{ ['--c' as string]: color }} onClick={endTurn} aria-disabled={!guide.canEnd} aria-describedby="end-note">
-          End {possessive(story.name)} turn
-        </button>
+        <div className="foot-row">
+          <button
+            className={`btn back-btn ${undoTop ? '' : 'locked'}`}
+            onClick={() => {
+              click();
+              undo();
+            }}
+            aria-disabled={!undoTop}
+            title={undoTop ? `Take back: ${undoTop}` : (undoLock ?? 'Nothing to take back yet this turn')}
+            aria-label={undoTop ? `Back: take back “${undoTop}”` : 'Back: nothing to take back'}
+          >
+            <Undo2 size={17} aria-hidden /> Back
+          </button>
+          <button className={`btn faction end-btn ${guide.canEnd ? '' : 'locked'}`} style={{ ['--c' as string]: color }} onClick={endTurn} aria-disabled={!guide.canEnd} aria-describedby="end-note">
+            End {possessive(story.name)} turn
+          </button>
+        </div>
         <p id="end-note" className={`end-note ${guide.canEnd ? '' : 'warn'}`}>
           {guide.endNote}
         </p>
@@ -419,7 +442,12 @@ function PiecePicker({ game, color }: { game: GameState; color: string }) {
           onClick={() => {
             click();
             selectPiece(p.id);
-            notify(`${pieceName(game, p.id)} selected. Now click a lit neighbouring tile.`, 'info');
+            notify(
+              RULES.locals.moveAnywhere
+                ? `${pieceName(game, p.id)} selected. Click any tile to move it${RULES.locals.mayStay ? ', or its own tile to keep it there' : ''}.`
+                : `${pieceName(game, p.id)} selected. Now click a lit neighbouring tile.`,
+              'info',
+            );
           }}
         >
           <img src={asset('assets/characters/locals.png')} alt="" />
@@ -432,6 +460,7 @@ function PiecePicker({ game, color }: { game: GameState; color: string }) {
 
 function SelectedPiece({ game, color, pieceId }: { game: GameState; color: string; pieceId: string }) {
   const cancel = useGame((s) => s.cancelSelection);
+  const dispatch = useGame((s) => s.dispatch);
   const p = game.locals.pieces.find((x) => x.id === pieceId);
   if (!p) return null;
   return (
@@ -439,6 +468,11 @@ function SelectedPiece({ game, color, pieceId }: { game: GameState; color: strin
       <span>
         <b>{pieceName(game, pieceId)}</b> selected at {tileTitle(p.tile)} ({p.tile}).
       </span>
+      {RULES.locals.mayStay && (
+        <button className="btn small" onClick={() => (click(), dispatch({ type: 'LOCALS_MOVE', pieceId, tile: p.tile }))}>
+          Keep it here
+        </button>
+      )}
       <button className="btn small" onClick={() => cancel()}>
         Choose another
       </button>
@@ -497,10 +531,24 @@ function FactionExtras({ game }: { game: GameState }) {
                 <span
                   className={`chip ${seen ? 'seen' : ''}`}
                   key={id}
-                  title={`${a.cost} coin${a.cost > 1 ? 's' : ''} → ${a.vp} VP${seen ? ' · visited' : steps != null ? ` · ${steps} step${steps === 1 ? '' : 's'} away` : a.cost > tr.coins ? ' · cannot afford' : ' · blocked by vermin'}`}
+                  title={`${a.cost} coin${a.cost > 1 ? 's' : ''} → ${a.vp} VP${
+                    seen
+                      ? ' · visited'
+                      : steps === 0
+                        ? ' · you are here'
+                        : steps != null
+                          ? RULES.tourists.moveAnywhere
+                            ? ' · one trip away'
+                            : ` · ${steps} step${steps === 1 ? '' : 's'} away`
+                          : a.cost > tr.coins
+                            ? ' · cannot afford'
+                            : ' · blocked by vermin'
+                  }`}
                 >
                   {seen && <Check size={13} />} {tileTitle(id)}
-                  {!seen && steps != null && <small className="dist">{steps === 0 ? 'here' : `${steps}`}</small>}
+                  {!seen && steps === 0 && <small className="dist">here</small>}
+                  {!seen && steps != null && steps > 0 && !RULES.tourists.moveAnywhere && <small className="dist">{steps}</small>}
+                  {!seen && steps == null && <small className="dist">{a.cost > tr.coins ? `${a.cost}c` : 'vermin'}</small>}
                 </span>
               );
             })}
@@ -517,19 +565,25 @@ function TargetPicker({ game, color }: { game: GameState; color: string }) {
   const selectedPiece = useGame((s) => s.selectedPiece);
   const sel = uiSelection({ spraying, selectedPiece });
   const clickTile = useGame((s) => s.clickTile);
+  const dispatch = useGame((s) => s.dispatch);
   const setHover = useGame((s) => s.setHover);
   const targets = highlightTargets(game, sel);
+  const task = turnGuide(game, sel).boardTask;
   if (!targets.length) return null;
+  const featured = task && 'featured' in task ? new Set(task.featured) : null;
+  const ordered = featured ? [...targets.filter((t) => featured.has(t)), ...targets.filter((t) => !featured.has(t))] : targets;
+  const choose = (t: number) =>
+    task?.kind === 'move-piece' ? dispatch({ type: 'LOCALS_MOVE', pieceId: task.pieceId, tile: t }) : clickTile(t);
   return (
     <details className="picker">
-      <summary>Choose a lit tile by name ({targets.length})</summary>
+      <summary>Choose a tile by name ({targets.length})</summary>
       <div className="stat-row" style={{ marginTop: 8 }}>
-        {targets.map((t) => (
+        {ordered.map((t) => (
           <button
             key={t}
-            className="chip"
+            className={`chip ${featured && !featured.has(t) ? 'plain' : ''}`}
             style={{ cursor: 'pointer', borderColor: color }}
-            onClick={() => clickTile(t)}
+            onClick={() => choose(t)}
             onFocus={() => setHover(t)}
             onMouseEnter={() => setHover(t)}
             onBlur={() => setHover(null)}

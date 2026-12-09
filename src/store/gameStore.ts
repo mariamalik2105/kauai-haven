@@ -45,6 +45,10 @@ interface GameStore {
   narrationHeard: string[];
   recenterSeq: number;
   zoomRequest: { seq: number; delta: number };
+  /** REV7 "Back" button: states before each action taken this turn (most recent last). */
+  undoStack: { state: GameState; label: string }[];
+  /** Why nothing can be taken back although actions were taken (e.g. dice already rolled). */
+  undoLock: string | null;
 
   go: (screen: Screen) => void;
   newGame: (names: Partial<Record<FactionId, string>>, seed?: number) => void;
@@ -62,6 +66,8 @@ interface GameStore {
   cancelSelection: () => boolean;
   /** Draw attention to the board's lit tiles (used by board-step action cards). */
   nudgeBoard: (text: string) => void;
+  /** Take back the most recent action of the current turn. */
+  undo: () => void;
   dismissTurnCard: () => void;
   markNarrationHeard: (id: string) => void;
   notify: (text: string, tone?: Feedback['tone'], hint?: string | null, at?: Feedback['at']) => void;
@@ -82,6 +88,11 @@ function save(game: GameState) {
 }
 
 const clearUi = { spraying: false, selectedPiece: null, pending: null, hoverTile: null } as const;
+const noUndo = (): Pick<GameStore, 'undoStack' | 'undoLock'> => ({ undoStack: [], undoLock: null });
+
+/** PROVISIONAL (REV7 "Back" button): a dice challenge is a random result both sides have seen, so it
+ *  cannot be taken back; the actions before it in that turn are locked in with it. */
+export const DICE_UNDO_LOCK = 'The dice have been rolled, so this turn’s actions so far are locked in.';
 
 export function uiSelection(s: Pick<GameStore, 'spraying' | 'selectedPiece'>): UiSelection {
   return { spraying: s.spraying, selectedPiece: s.selectedPiece };
@@ -102,13 +113,15 @@ export const useGame = create<GameStore>()((set, get) => ({
   narrationHeard: [],
   recenterSeq: 0,
   zoomRequest: { seq: 0, delta: 0 },
+  undoStack: [],
+  undoLock: null,
 
   go: (screen) => set({ screen }),
 
   newGame: (names, seed) => {
     const game = createGame({ names, seed });
     save(game);
-    set({ game, screen: 'game', ...clearUi, feedback: null, narrationHeard: [], turnCard: activeFaction(game) });
+    set({ game, screen: 'game', ...clearUi, ...noUndo(), feedback: null, narrationHeard: [], turnCard: activeFaction(game) });
   },
 
   hasSave: () => {
@@ -129,7 +142,7 @@ export const useGame = create<GameStore>()((set, get) => ({
     if (!game) return false;
     // A resumed game past its opening does not replay Waiʻaleʻale's welcome.
     const heard = game.round > 1 || game.log.length > 2 ? ['intro'] : [];
-    set({ game, screen: 'game', ...clearUi, feedback: null, narrationHeard: heard, turnCard: activeFaction(game) });
+    set({ game, screen: 'game', ...clearUi, ...noUndo(), feedback: null, narrationHeard: heard, turnCard: activeFaction(game) });
     return true;
   },
 
@@ -147,8 +160,16 @@ export const useGame = create<GameStore>()((set, get) => ({
     save(next);
     const turnChanged = activeFaction(next) !== activeFaction(game) || next.round !== game.round;
     const newLog = next.log.slice(game.log.length).filter((e) => e.faction !== 'vermin');
+    const rolled = next.events.some((e) => e.kind === 'dice');
+    const history =
+      turnChanged || next.status === 'ended' || action.type === 'END_TURN'
+        ? noUndo()
+        : rolled
+          ? { undoStack: [], undoLock: DICE_UNDO_LOCK }
+          : { undoStack: [...get().undoStack, { state: game, label: newLog.map((e) => e.text).join(' ') || 'the last action' }] };
     set({
       game: next,
+      ...history,
       ...(turnChanged ? { ...clearUi, turnCard: activeFaction(next), feedback: null } : {}),
       ...(next.status === 'ended' ? { turnCard: null } : {}),
     });
@@ -245,6 +266,22 @@ export const useGame = create<GameStore>()((set, get) => ({
   nudgeBoard: (text) => {
     set((s) => ({ nudgeSeq: s.nudgeSeq + 1 }));
     get().notify(text, 'info');
+  },
+
+  undo: () => {
+    const s = get();
+    const game = s.game;
+    if (!game || game.status !== 'playing') return;
+    const top = s.undoStack.at(-1);
+    if (!top) {
+      s.notify(s.undoLock ?? 'Nothing to take back yet: no action has been taken this turn.', 'warn');
+      return;
+    }
+    // Keep eventSeq increasing and drop the old events, so the board and sounds do not replay them.
+    const restored: GameState = { ...top.state, events: [], eventSeq: game.eventSeq + 1 };
+    save(restored);
+    set({ game: restored, undoStack: s.undoStack.slice(0, -1), ...clearUi });
+    s.notify(`Taken back: ${top.label}`, 'info');
   },
 
   dismissTurnCard: () => set({ turnCard: null }),

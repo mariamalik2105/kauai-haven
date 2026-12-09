@@ -4,8 +4,10 @@
  *  - apostrophes used as ʻokina are written as ʻ (U+02BB) (DECISION_LOG D-007)
  *  - "bird sound effect" stage direction (D2) is played as a sound, not shown
  *  - "Kaua'I" (I5) capitalisation typo corrected
- *  - "$860" (G3) shown as "12 coins" to match the Dec 1 rules (RULE_CONFLICTS #8)
+ *  - "$860" (G3) shown as the current starting coins (RULES.tourists.startCoins: 12 in DEC1, 20 since the
+ *    Dec 7 revisions) to match the rules (RULE_CONFLICTS #8, #30)
  */
+import { RULES } from '../engine/config';
 import type { FactionId } from '../engine/types';
 
 export const NARRATOR = {
@@ -91,7 +93,7 @@ export const FACTION_STORIES: Record<FactionId, FactionStory> = {
     intro:
       'Howdy friend! Thank you for joining us on this vacation. This island is beautiful, and I can’t wait to explore it! You got the itinerary I made, right? It lists all the places we should see while we’re here. We have been saving up for awhile, so hopefully we can see it all! Oh, and don’t worry about any of those nasty bugs, we got the best pesticides on the whole island to keep them away!',
     firstTurn:
-      'I hope you got some good sleep on the plane! We got 12 coins and a bunch of places to visit labeled on the map! Our goal is to see as much as possible, but, of course, each attraction has a price tag. To start we should pick an attraction to head towards. We can buy pesticides from Corpteva to keep us safe as we go and allow us to travel without worrying about Vermin. Keep in mind the costs as you plan out your route!',
+      `I hope you got some good sleep on the plane! We got ${RULES.tourists.startCoins} coins and a bunch of places to visit labeled on the map! Our goal is to see as much as possible, but, of course, each attraction has a price tag. To start we should pick an attraction to head towards. We can buy pesticides from Corpteva to keep us safe as we go and allow us to travel without worrying about Vermin. Keep in mind the costs as you plan out your route!`,
     secondTurn:
       'Keep on your way to that attraction! Once you get there you will have to pay the entry fee to get in! Visit as many places as you can, but don’t forget the cost of pesticides!',
     art: 'assets/characters/tourist.png',

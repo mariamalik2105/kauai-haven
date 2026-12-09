@@ -3,7 +3,7 @@
 // interaction contract: every click either changes the game / selection or shows feedback,
 // and a rejected click never changes GameState.
 //
-// Usage: node scripts/ux_audit.mjs [baseUrl] [outDir] [fuzzSeeds]
+// Usage: node scripts/ux_audit.mjs [baseUrl] [outDir] [fuzzGames] [firstSeed]   (FUZZ_ONLY=1 skips walkthroughs)
 //   e.g. node scripts/ux_audit.mjs http://localhost:5199/ docs/extracted/shots/ux 3
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -100,6 +100,21 @@ async function pressAction(page, name, expect) {
   ok(`"${name}" → ${fbShown ? `[${after.fb.tone}] ${after.fb.text}` : 'changed'}`);
 }
 
+/** REV7 Back button: takes back the last action (expect 'state'), or explains why it cannot (expect 'warn'). */
+async function pressBack(page, expect) {
+  const before = await snap(page);
+  const g0 = await page.evaluate(() => JSON.stringify(window.__kh.store.getState().game.turn));
+  await page.locator('.back-btn').click({ force: true });
+  await page.waitForTimeout(80);
+  const after = await snap(page);
+  const fbShown = after.fb && after.fb.id !== before.fb?.id;
+  if (!fbShown) fail('Back gave no feedback');
+  if (expect === 'state' && after.seq === before.seq) fail(`Back did not take anything back (${after.fb?.text})`);
+  if (expect === 'warn' && (after.seq !== before.seq || after.fb?.tone !== 'warn')) fail(`Back should have explained, got ${after.fb?.text}`);
+  const g1 = await page.evaluate(() => JSON.stringify(window.__kh.store.getState().game.turn));
+  ok(`Back → [${after.fb?.tone}] ${after.fb?.text}${expect === 'state' ? ` (turn flags ${g0 === g1 ? 'unchanged!' : 'restored'})` : ''}`);
+}
+
 async function endTurn(page, expect = 'state') {
   const before = await snap(page);
   await page.locator('.end-btn').click({ force: true });
@@ -171,7 +186,15 @@ async function walkthrough(viewport, tag) {
   // Tourists
   console.log('Tourists');
   await shot(page, `${tag}-04-tourists`);
-  await clickTile(page, 24, 'warn'); // not adjacent to 10
+  await pressBack(page, 'warn'); // nothing to take back yet
+  await clickTile(page, 24, 'state'); // REV7: travel anywhere
+  const at24 = await page.evaluate(() => window.__kh.store.getState().game.tourists.tile);
+  if (at24 !== 24) fail(`Tourists did not travel to 24 (${at24})`);
+  await shot(page, `${tag}-04b-tourists-far`);
+  await pressBack(page, 'state');
+  const back10 = await page.evaluate(() => window.__kh.store.getState().game.tourists.tile);
+  if (back10 !== 10) fail(`Back did not return the Tourists to 10 (${back10})`);
+  else ok('Back returned the Tourists to Kapaʻa');
   await clickTile(page, 10, 'warn'); // already here
   await pressAction(page, 'Spray pesticide', 'warn'); // no pesticide yet
   await pressAction(page, 'Buy pesticide', 'state');
@@ -198,17 +221,23 @@ async function walkthrough(viewport, tag) {
   await pressAction(page, 'Repel vermin', 'warn');
   await clickTile(page, 1, 'select');
   await shot(page, `${tag}-08-locals-selected`);
-  await clickTile(page, 24, 'warn'); // not adjacent to Kīlauea
+  const far = await page.evaluate((id) => window.__kh.tileScreen(id), 24);
+  await page.mouse.move(far.x, far.y);
+  await shot(page, `${tag}-08b-locals-hover-far`);
   await page.keyboard.press('Escape');
   const afterEsc = await snap(page);
   if (afterEsc.sel) fail('Esc did not put the piece down');
   else ok('Esc put the selected piece down');
   await clickTile(page, 20, 'select');
+  await clickTile(page, 20, 'state'); // REV7: keep the piece where it is
+  await pressBack(page, 'state'); // take the stay back
+  await clickTile(page, 20, 'select');
   const lmove = await page.evaluate(() => {
     const st = window.__kh.store.getState();
     return window.__kh.legal(st.game).filter((a) => a.type === 'LOCALS_MOVE' && a.pieceId === st.selectedPiece).map((a) => a.tile);
   });
-  await clickTile(page, lmove[0], 'state');
+  if (lmove.length !== 24) fail(`Locals should reach all 24 tiles, got ${lmove.length}`);
+  await clickTile(page, lmove.includes(2) ? 2 : lmove[0], 'state');
   await clickTile(page, 5); // inspection after moving
   await shot(page, `${tag}-09-locals-moved`);
   await endTurn(page);
@@ -288,6 +317,8 @@ async function fuzz(seed) {
       const n = await cards.count();
       if (!n) continue;
       await cards.nth(Math.floor(rand() * n)).click({ force: true });
+    } else if (r < 0.93) {
+      await page.locator('.back-btn').click({ force: true }); // REV7 Back: undo or an explanation
     } else {
       await page.locator('.end-btn').click({ force: true });
     }
@@ -310,11 +341,15 @@ async function fuzz(seed) {
   await page.close();
 }
 
-await walkthrough({ width: 1440, height: 900 }, 'w1440');
-await walkthrough({ width: 1280, height: 800 }, 'w1280');
-await walkthrough({ width: 1920, height: 1080 }, 'w1920');
-await walkthrough({ width: 1024, height: 768 }, 'w1024');
-for (let i = 1; i <= fuzzGames; i++) await fuzz(100 + i);
+// Optional 5th argument: first fuzz seed; FUZZ_ONLY=1 skips the walkthroughs.
+const firstSeed = Number(process.argv[5] ?? 101);
+if (!process.env.FUZZ_ONLY) {
+  await walkthrough({ width: 1440, height: 900 }, 'w1440');
+  await walkthrough({ width: 1280, height: 800 }, 'w1280');
+  await walkthrough({ width: 1920, height: 1080 }, 'w1920');
+  await walkthrough({ width: 1024, height: 768 }, 'w1024');
+}
+for (let i = 0; i < fuzzGames; i++) await fuzz(firstSeed + i);
 
 await browser.close();
 console.log('\n' + notes.join('\n'));

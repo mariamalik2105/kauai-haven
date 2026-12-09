@@ -1,4 +1,38 @@
-# Test report — 2026-12-05 (interaction & usability audit)
+# Test report — 2026-12-08 (Dec 7 revisions)
+
+## Summary
+- **Vitest: 68 / 68 passed.** That is `tests/engine.test.ts` (43) and `tests/guidance.test.ts` (25). The earlier suite's cases were updated to the revised rules (REV7).
+- **Browser audit (`node scripts/ux_audit.mjs`): all checks passed.** It covers all four factions at 1440, 1280, 1920 and 1024 px wide, and 3 random-click games:
+  - seed 101: 989 clicks, winner in round 14;
+  - seed 102: 345 clicks, round 6;
+  - seed 103: 418 clicks, round 8.
+  - None had an unanswered click or a refused click that changed the game.
+  - Seed 102 first stopped once on a 30-second browser timeout while the machine was heavily loaded. It passed when re-run on its own.
+- **Layout check (`node scripts/layout_check.mjs`, new): all passed.** It tests 1366×640, 1280×600, 1024×600, 800×560 and 1440×900. The same script against the live site reproduced the reported bug with 11 failures: the Next button could not be reached on story pages 3 and 12 (and 6, 8 and 11 at 800×560).
+- `npm run lint` clean · `tsc -b` + `npm run build` succeed.
+
+## New and changed cases for the Dec 7 revisions
+| Revision | Test |
+|---|---|
+| Vermin spread 1 tile per round | from round 2 exactly one new adjacent vermin tile; pesticide still blocks; nests still destroyed |
+| Corpteva +1 pesticide every turn | round-1 stock is 1 start + 1 produced; income and production every turn |
+| Tourists 20 coins | setup; purchase and visit arithmetic use `startCoins` |
+| Tourists travel anywhere | far tile and vermin tile allowed; own tile refused; one trip per turn; guide lists the open attractions with the most valuable first; vermin attraction not highlighted and its hover says it cannot be visited |
+| Scoring tiles | `ATTRACTIONS` keys are exactly 2, 3, 5, 7, 9, 11, 15, 17, 21, 24; 17 can be visited; a non-attraction and a vermin attraction cannot |
+| Locals move anywhere / stay | any tile legal; staying is logged and the piece can act there; clicking the selected piece's tile keeps it there; clicking another piece's tile switches to it; tiles with something to do are featured |
+| Back button | store undo steps back through the turn and restores the exact earlier state, with a higher `eventSeq` and no events (nothing replays); with nothing left it explains and changes nothing; End turn clears the history; a dice challenge cannot be taken back |
+| Dice fairness (REV7 question) | 2,000 seeded challenges: Corpteva wins 46–54 % |
+| Interaction contract (6 random games, >10,000 clicks) | still holds with free movement and staying: every click is a legal action, a selection change or an explanation; no softlock |
+
+Browser walkthrough additions: Back with nothing to take back; Tourists travel to Waiʻaleʻale (24) and Back returns them to Kapaʻa; a Locals piece stays at the research center, Back takes it back, then it moves; the hover preview for a far tile; the fuzzer also presses Back. After reviewing screenshots I fixed one layout problem: the Locals "selected piece" row overflowed the panel once the "Keep it here" button was added.
+
+## Not yet verified
+- A playtest of the revised rules with people. In all three random-click games Corpteva won, by round 6–14. Random clicks are not a balance test, but Corpteva now has twice the round-1 pesticide to sell, and the Tourists no longer need several turns to reach Waiʻaleʻale. Worth watching in the next playtest.
+- Real audio output; physical touch devices; Safari/Firefox; screen readers.
+
+---
+
+# Previous report — 2026-12-05 (interaction & usability audit)
 
 ## Automated (Vitest) — `npm test`
 **62 / 62 passed** — `tests/engine.test.ts` (40, rules) + `tests/guidance.test.ts` (22, new). The two long simulation tests have a 120 s timeout so they also pass on a busy machine.

@@ -80,9 +80,9 @@ export interface TurnGuide {
 export type BoardTask =
   | { kind: 'fly'; targets: TileId[] }
   | { kind: 'pick-piece'; pieces: string[] }
-  | { kind: 'move-piece'; pieceId: string; targets: TileId[] }
+  | { kind: 'move-piece'; pieceId: string; targets: TileId[]; featured: TileId[] }
   | { kind: 'build'; targets: TileId[] }
-  | { kind: 'travel'; targets: TileId[] }
+  | { kind: 'travel'; targets: TileId[]; featured: TileId[] }
   | { kind: 'spray'; targets: TileId[] };
 
 /* ----------------------------------------------------------------- helpers */
@@ -93,9 +93,14 @@ export function pieceName(state: GameState, pieceId: string): string {
   return p.home === 20 ? 'Research center piece' : `${tileTitle(p.home)} farm piece`;
 }
 
-/** Fewest tourist steps from `from` to each tile, never stepping onto vermin (destination rule of TOURIST_MOVE). */
+/** Fewest Tourist trips from `from` to each tile. With REV7 free travel every other tile is one trip away;
+ *  otherwise one adjacent step at a time, never onto vermin (the older TOURIST_MOVE rule). */
 export function touristDistances(state: GameState, from: TileId): Map<TileId, number> {
   const dist = new Map<TileId, number>([[from, 0]]);
+  if (RULES.tourists.moveAnywhere) {
+    for (const id of TILE_IDS) if (id !== from) dist.set(id, 1);
+    return dist;
+  }
   const queue = [from];
   while (queue.length) {
     const t = queue.shift()!;
@@ -108,12 +113,14 @@ export function touristDistances(state: GameState, from: TileId): Map<TileId, nu
   return dist;
 }
 
-/** Unvisited attractions the Tourists can afford, nearest first. */
+/** Unvisited attractions the Tourists can afford and visit (no vermin there), nearest first, then most VP. */
 export function touristPlan(state: GameState): { tile: TileId; steps: number; cost: number; vp: number }[] {
   const dist = touristDistances(state, state.tourists.tile);
   return Object.keys(ATTRACTIONS)
     .map(Number)
-    .filter((t) => !state.tourists.visited.includes(t) && ATTRACTIONS[t].cost <= state.tourists.coins && dist.has(t))
+    .filter(
+      (t) => !state.tourists.visited.includes(t) && ATTRACTIONS[t].cost <= state.tourists.coins && dist.has(t) && !state.tiles[t].vermin,
+    )
     .map((t) => ({ tile: t, steps: dist.get(t)!, cost: ATTRACTIONS[t].cost, vp: ATTRACTIONS[t].vp }))
     .sort((a, b) => a.steps - b.steps || b.vp - a.vp || a.tile - b.tile);
 }
@@ -258,7 +265,9 @@ function localsGuide(state: GameState, ui: UiSelection): Partial {
     step(state, {
       id: 'move',
       label: 'Move one piece',
-      effect: 'One step to a neighbouring tile. Required every turn.',
+      effect: RULES.locals.moveAnywhere
+        ? `To any tile${RULES.locals.mayStay ? ', or keep it where it is' : ''}. Choosing a piece is required every turn.`
+        : 'One step to a neighbouring tile. Required every turn.',
       required: RULES.locals.mustMove,
       where: 'board',
       done: turn.moved,
@@ -292,14 +301,24 @@ function localsGuide(state: GameState, ui: UiSelection): Partial {
     if (sel) {
       const targets = legalTargets(state, 'LOCALS_MOVE', sel);
       const from = pieces.find((p) => p.id === sel)!.tile;
-      headline = `Move the ${pieceName(state, sel)}: click a lit tile next to ${tileTitle(from)}.`;
-      detail = 'It can then act where it lands. Click the piece again or press Esc to choose a different one.';
-      boardTask = { kind: 'move-piece', pieceId: sel, targets };
+      const featured = targets.filter((t) => localsOpportunities(state, t).length > 0);
+      const stay = targets.includes(from);
+      headline = RULES.locals.moveAnywhere
+        ? `Move the ${pieceName(state, sel)}: click any tile${stay ? `, or its own tile to stay at ${tileTitle(from)}` : ''}.`
+        : `Move the ${pieceName(state, sel)}: click a lit tile next to ${tileTitle(from)}.`;
+      detail = featured.length
+        ? `Brightly lit tiles have something to do there: ${featured.slice(0, 4).map(tileTitle).join(', ')}. Press Esc to choose a different piece.`
+        : 'No tile has vermin, pesticide damage or an egg to collect right now. Press Esc to choose a different piece.';
+      boardTask = { kind: 'move-piece', pieceId: sel, targets, featured };
     } else {
-      headline = 'Choose a piece to move: click a circled Locals piece.';
-      detail = 'Moving one piece is required each turn. After it moves it may repel vermin, restore the land or collect an egg where it lands.';
+      headline = 'Choose a piece: click a circled Locals piece.';
+      detail = RULES.locals.moveAnywhere
+        ? `Each turn one piece moves to any tile${RULES.locals.mayStay ? ' or stays where it is' : ''}. It may then repel vermin, restore the land or collect an egg on that tile.`
+        : 'Moving one piece is required each turn. After it moves it may repel vermin, restore the land or collect an egg where it lands.';
       const useful = new Set<TileId>();
-      for (const p of pieces) for (const n of ADJACENCY[p.tile]) if (localsOpportunities(state, n).length) useful.add(n);
+      for (const p of pieces)
+        for (const n of RULES.locals.moveAnywhere ? TILE_IDS : ADJACENCY[p.tile])
+          if (validate(state, { type: 'LOCALS_MOVE', pieceId: p.id, tile: n }) === null && localsOpportunities(state, n).length) useful.add(n);
       if (useful.size)
         detail += ` Worth a look: ${[...useful]
           .sort((a, b) => a - b)
@@ -406,11 +425,13 @@ function touristsGuide(state: GameState, ui: UiSelection): Partial {
     step(state, {
       id: 'travel',
       label: 'Travel',
-      effect: 'One step to a neighbouring tile free of vermin.',
+      effect: RULES.tourists.moveAnywhere
+        ? 'To any tile on the island. Only attractions score points.'
+        : 'One step to a neighbouring tile free of vermin.',
       required: false,
       where: 'board',
       done: turn.moved,
-      reason: turn.moved ? null : moveTargets.length ? null : 'Every neighbouring tile is overrun by vermin.',
+      reason: turn.moved ? null : moveTargets.length ? null : 'There is nowhere the Tourists can travel to.',
     }),
     step(state, {
       id: 'spray',
@@ -443,19 +464,25 @@ function touristsGuide(state: GameState, ui: UiSelection): Partial {
     if (!visitReason) {
       headline = `You are at ${tileTitle(here)}: visit it for ${a.cost} coin${a.cost === 1 ? '' : 's'} (+${a.vp} VP).`;
       detail = turn.moved ? null : 'You can also travel on afterwards, or first.';
-    } else if (!turn.moved && moveTargets.length) {
-      const next = plan.find((p) => p.steps > 0);
-      headline = 'Travel: click a lit neighbouring tile.';
-      detail = next
-        ? `Nearest attraction you can afford: ${tileTitle(next.tile)}, ${next.steps} step${next.steps === 1 ? '' : 's'} away (${next.cost} coin${next.cost === 1 ? '' : 's'} → +${next.vp} VP).`
-        : 'No unvisited attraction is reachable within your budget right now.';
+    } else if (!turn.moved && moveTargets.length && RULES.tourists.moveAnywhere) {
+      const open = plan.filter((p) => p.steps > 0);
+      headline = 'Travel: click any tile. Brightly lit tiles are attractions you can still visit.';
+      detail = open.length
+        ? `You have ${tr.coins} coins. Attractions open to you: ${open
+            .slice(0, 5)
+            .map((p) => `${tileTitle(p.tile)} (${p.cost}c → +${p.vp} VP)`)
+            .join(', ')}${open.length > 5 ? ` and ${open.length - 5} more` : ''}. Visit after you arrive.`
+        : 'No unvisited attraction is open to you within your budget right now; only attractions score.';
       if (!buyReason) detail += ' You may also buy pesticide.';
     } else {
       const left = steps.filter((s) => s.status === 'todo');
       headline = left.length ? `You may still ${joinOr(left.map((s) => s.label.toLowerCase()))}, or end your turn.` : 'Done for this turn. End your turn.';
-      if (!turn.moved && !moveTargets.length) detail = 'Every neighbouring tile is overrun by vermin, so you cannot travel this turn.';
+      if (!turn.moved && !moveTargets.length) detail = 'There is nowhere the Tourists can travel to this turn.';
     }
-    if (!turn.moved) boardTask = { kind: 'travel', targets: moveTargets };
+    if (!turn.moved) {
+      const featured = plan.filter((p) => p.steps > 0 && moveTargets.includes(p.tile)).map((p) => p.tile);
+      boardTask = { kind: 'travel', targets: moveTargets, featured };
+    }
   }
   return { headline, detail, steps, boardTask };
 }
@@ -502,20 +529,22 @@ export function tilePreview(state: GameState, ui: UiSelection, tile: TileId): Ti
     case 'move-piece': {
       const reason = validate(state, { type: 'LOCALS_MOVE', pieceId: task.pieceId, tile });
       const stack = state.locals.pieces.filter((p) => p.tile === tile);
-      if (reason && stack.length) {
-        // Mirrors resolveTileClick: another piece → switch; own tile → next stacked piece, then put down.
+      const selected = state.locals.pieces.find((p) => p.id === task.pieceId);
+      const ownTile = selected?.tile === tile;
+      // Mirrors resolveTileClick: a tile holding only other pieces → switch to one of them.
+      if (stack.length && !ownTile) return { ...none, verb: `Switch to the ${pieceName(state, stack[0].id)}`, ok: true };
+      if (reason && ownTile) {
         const idx = stack.findIndex((p) => p.id === task.pieceId);
-        if (idx === -1) return { ...none, verb: `Switch to the ${pieceName(state, stack[0].id)}`, ok: true };
         if (idx < stack.length - 1) return { ...none, verb: `Switch to the ${pieceName(state, stack[idx + 1].id)}`, ok: true };
         return { ...none, verb: `Put the ${pieceName(state, task.pieceId)} down`, ok: true };
       }
       const opp = reason ? [] : localsOpportunities(state, tile);
       return {
         ...none,
-        verb: `Move the ${pieceName(state, task.pieceId)} here`,
+        verb: ownTile ? `Keep the ${pieceName(state, task.pieceId)} here` : `Move the ${pieceName(state, task.pieceId)} here`,
         ok: !reason,
         reason,
-        effects: opp.length ? [`After moving you could ${joinOr(opp)}.`] : [],
+        effects: opp.length ? [`Then you could ${joinOr(opp)}.`] : !reason ? ['Nothing to do on this tile right now.'] : [],
       };
     }
     case 'build': {
@@ -549,7 +578,11 @@ export function tilePreview(state: GameState, ui: UiSelection, tile: TileId): Ti
       const a = ATTRACTIONS[tile];
       const effects: string[] = [];
       if (!reason && a && !state.tourists.visited.includes(tile)) effects.push(`Attraction: visit after arriving for ${a.cost} coin${a.cost === 1 ? '' : 's'} → +${a.vp} VP.`);
-      if (!reason && a && state.tourists.visited.includes(tile)) effects.push('Already visited.');
+      if (!reason && a && state.tourists.visited.includes(tile)) effects.push('Already visited: it will not score again.');
+      if (!reason && a && !state.tourists.visited.includes(tile) && t.vermin) effects.push('Vermin are here: it cannot be visited until they are cleared.');
+      if (!reason && a && !state.tourists.visited.includes(tile) && a.cost > state.tourists.coins)
+        effects.push(`You cannot afford it yet (${state.tourists.coins} coins).`);
+      if (!reason && !a) effects.push('Not an attraction: travelling here scores nothing.');
       return { ...none, verb: 'Travel here', ok: !reason, reason, effects };
     }
     case 'spray': {

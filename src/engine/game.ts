@@ -318,8 +318,8 @@ export function validate(state: GameState, action: GameAction): string | null {
       const piece = state.locals.pieces.find((p) => p.id === action.pieceId);
       if (!piece) return 'That piece is no longer on the board.';
       if (!state.tiles[action.tile]) return 'That is not a tile.';
-      if (piece.tile === action.tile) return 'That piece is already here. Choose a neighbouring tile.';
-      if (!isAdjacent(piece.tile, action.tile))
+      if (piece.tile === action.tile && !RULES.locals.mayStay) return 'That piece is already here. Choose a neighbouring tile.';
+      if (!RULES.locals.moveAnywhere && piece.tile !== action.tile && !isAdjacent(piece.tile, action.tile))
         return `${tileTitle(action.tile)} is not next to this piece at ${tileTitle(piece.tile)}. Locals move one tile at a time, to an adjacent tile.`;
       return null;
     }
@@ -329,9 +329,9 @@ export function validate(state: GameState, action: GameAction): string | null {
       const e = need('locals');
       if (e) return e;
       if (turn.acted) return 'The Locals have already acted this turn.';
-      if (RULES.locals.mustMove && !turn.moved) return 'Move a piece first; it acts where it lands.';
+      if (RULES.locals.mustMove && !turn.moved) return 'Choose a piece first (move it or keep it where it is); it acts on its tile.';
       const piece = state.locals.pieces.find((p) => p.id === turn.pieceId) ?? null;
-      if (!piece) return 'Move a piece first; it acts where it lands.';
+      if (!piece) return 'Choose a piece first (move it or keep it where it is); it acts on its tile.';
       const t = state.tiles[piece.tile];
       if (action.type === 'LOCALS_REPEL' && !t.vermin) return `There are no vermin at ${tileTitle(t.id)} to repel.`;
       if (action.type === 'LOCALS_RESTORE' && !t.pesticide) return `${tileTitle(t.id)} has not been harmed by pesticide.`;
@@ -392,9 +392,11 @@ export function validate(state: GameState, action: GameAction): string | null {
       const t = state.tiles[action.tile];
       if (!t) return 'That is not a tile.';
       if (state.tourists.tile === action.tile) return 'The Tourists are already here.';
-      if (!isAdjacent(state.tourists.tile, action.tile))
-        return `${tileTitle(action.tile)} is not next to ${tileTitle(state.tourists.tile)}. Tourists travel one tile at a time, to an adjacent tile.`;
-      if (t.vermin) return `Tourists cannot visit tiles overrun by vermin, and ${tileTitle(action.tile)} has vermin.`;
+      if (!RULES.tourists.moveAnywhere) {
+        if (!isAdjacent(state.tourists.tile, action.tile))
+          return `${tileTitle(action.tile)} is not next to ${tileTitle(state.tourists.tile)}. Tourists travel one tile at a time, to an adjacent tile.`;
+        if (t.vermin) return `Tourists cannot visit tiles overrun by vermin, and ${tileTitle(action.tile)} has vermin.`;
+      }
       return null;
     }
     case 'TOURIST_VISIT': {
@@ -413,7 +415,7 @@ export function validate(state: GameState, action: GameAction): string | null {
       if (f === 'corpteva' && RULES.corpteva.firstFactoryRequired && state.corpteva.turnsTaken === 0 && !turn.built)
         return 'On the first turn Corpteva must place its second factory.';
       if (f === 'locals' && RULES.locals.mustMove && state.locals.pieces.length > 0 && !turn.moved)
-        return 'Move one of your pieces before ending the turn.';
+        return 'Choose one of your pieces before ending the turn: move it, or keep it where it is.';
       return null;
     }
   }
@@ -464,7 +466,13 @@ export function applyAction(prev: GameState, action: GameAction): ActionResult {
       state.turn.moved = true;
       state.turn.pieceId = piece.id;
       events.push({ kind: 'local-moved', pieceId: piece.id, from, to: action.tile });
-      log(state, 'locals', `A Locals piece walks from ${tileTitle(from)} to ${tileTitle(action.tile)}.`);
+      log(
+        state,
+        'locals',
+        from === action.tile
+          ? `A Locals piece stays at ${tileTitle(from)}.`
+          : `A Locals piece travels from ${tileTitle(from)} to ${tileTitle(action.tile)}.`,
+      );
       break;
     }
     case 'LOCALS_REPEL': {
@@ -514,15 +522,17 @@ export function applyAction(prev: GameState, action: GameAction): ActionResult {
         do {
           corp.push(rng.die(RULES.corpteva.challengeDieSides));
           loc.push(rng.die(RULES.corpteva.challengeDieSides));
-        } while (corp[corp.length - 1] === loc[loc.length - 1]);
-        corpWins = corp[corp.length - 1] > loc[loc.length - 1];
+        } while (corp[corp.length - 1] + RULES.corpteva.challengeCorptevaBonus === loc[loc.length - 1]);
+        corpWins = corp[corp.length - 1] + RULES.corpteva.challengeCorptevaBonus > loc[loc.length - 1];
         const result = { corpteva: corp, locals: loc, winner: corpWins ? 'corpteva' : 'locals', tile: action.tile } as const;
         state.lastDice = { ...result, corpteva: [...corp], locals: [...loc] };
         events.push({ kind: 'dice', result: state.lastDice });
         log(
           state,
           'corpteva',
-          `The Locals challenge the factory at ${tileTitle(action.tile)}: Corpteva rolls ${corp.at(-1)}, Locals roll ${loc.at(-1)}.`,
+          `The Locals challenge the factory at ${tileTitle(action.tile)}: Corpteva rolls ${corp.at(-1)}${
+            RULES.corpteva.challengeCorptevaBonus ? ` +${RULES.corpteva.challengeCorptevaBonus}` : ''
+          }, Locals roll ${loc.at(-1)}.`,
         );
       }
       if (!corpWins) {
@@ -633,7 +643,7 @@ export function legalActions(state: GameState): GameAction[] {
     tryAdd({ type: 'BIRD_BUILD_NEST' });
     tryAdd({ type: 'BIRD_LAY_EGG' });
   } else if (f === 'locals') {
-    for (const p of state.locals.pieces) ADJACENCY[p.tile].forEach((tile) => tryAdd({ type: 'LOCALS_MOVE', pieceId: p.id, tile }));
+    for (const p of state.locals.pieces) TILE_IDS.forEach((tile) => tryAdd({ type: 'LOCALS_MOVE', pieceId: p.id, tile }));
     tryAdd({ type: 'LOCALS_REPEL' });
     tryAdd({ type: 'LOCALS_RESTORE' });
     tryAdd({ type: 'LOCALS_COLLECT_EGG' });

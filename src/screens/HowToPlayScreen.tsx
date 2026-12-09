@@ -56,11 +56,14 @@ export function RulesReference({ compact = false, focus }: { compact?: boolean; 
             Four players share one device. The first faction to <b>{RULES.victoryPoints} victory points</b> wins at once.
           </li>
           <li>
-            Each round the island moves first: <b>vermin spread</b> to {RULES.vermin.spreadPerRound} neighbouring tiles, repellent wears down, and the
+            Each round the island moves first: <b>vermin spread</b> to {RULES.vermin.spreadPerRound} neighbouring tile{RULES.vermin.spreadPerRound === 1 ? '' : 's'}, repellent wears down, and the
             pesticide market shifts. Then {RULES.turnOrder.map((f) => FACTION_STORIES[f].name).join(', then ')} take their turns.
           </li>
           <li>Tiles are the 24 numbered regions on the map. Two tiles are neighbours when their drawn borders touch.</li>
-          <li>Lit tiles show where you can go or act. Hover any tile to read what is there.</li>
+          <li>Lit tiles show where you can go or act; brightly lit ones are worth a visit. Hover any tile to read what is there.</li>
+          <li>
+            Changed your mind? <b>Back</b> (or Ctrl+Z) takes back your last action this turn, until you end the turn. A dice challenge cannot be taken back.
+          </li>
         </ul>
       </section>
       <div className="cols">

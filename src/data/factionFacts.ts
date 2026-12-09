@@ -30,7 +30,12 @@ export const FACTION_FACTS: Record<FactionId, FactionFacts> = {
       `${RULES.startingVP.locals} victory points`,
       '4 pieces: farms at Kīlauea (1), Hanalei (4), Kapaʻa (10) and the research center (20)',
     ],
-    turn: ['Move one piece to an adjacent tile', 'It may then repel vermin, restore a pesticide tile, or collect an egg'],
+    turn: [
+      RULES.locals.moveAnywhere
+        ? `Choose one piece: move it to any tile${RULES.locals.mayStay ? ', or keep it where it is' : ''}`
+        : 'Move one piece to an adjacent tile',
+      'It may then repel vermin, restore a pesticide tile, or collect an egg on its tile',
+    ],
     scoring: [
       `+${RULES.locals.vpRepel} VP for repelling vermin (protects the tile for ${RULES.locals.repellentRounds} rounds)`,
       `+${RULES.locals.vpRestore} VP for restoring a pesticide tile`,
@@ -46,7 +51,7 @@ export const FACTION_FACTS: Record<FactionId, FactionFacts> = {
       `${RULES.corpteva.startPesticide} pesticide in stock`,
     ],
     turn: [
-      `Receive ${RULES.corpteva.incomePerTurn} coin each turn and produce ${RULES.corpteva.pesticidePerTurn} pesticide (from round ${RULES.corpteva.productionStartsRound})`,
+      `Receive ${RULES.corpteva.incomePerTurn} coin each turn and produce ${RULES.corpteva.pesticidePerTurn} pesticide ${RULES.corpteva.productionStartsRound > 1 ? ` (from round ${RULES.corpteva.productionStartsRound})` : ''}`,
       'First turn: place your second factory (free)',
       `Build a factory for ${RULES.corpteva.factoryCost} coins, and/or sell 1 pesticide on the open market`,
     ],
@@ -58,14 +63,14 @@ export const FACTION_FACTS: Record<FactionId, FactionFacts> = {
     start: [`${RULES.startingVP.tourists} victory points`, `${RULES.tourists.startCoins} coins`, 'Arrive at Kapaʻa (10)'],
     turn: [
       `Buy 1 pesticide from Corpteva for ${RULES.tourists.pesticidePrice} coin`,
-      'Travel to an adjacent tile free of vermin',
+      RULES.tourists.moveAnywhere ? 'Travel to any tile on the island' : 'Travel to an adjacent tile free of vermin',
       'Spray pesticide on a vermin tile here or next door',
       'Pay the entry fee to visit the attraction where you are',
     ],
     scoring: [
       `Attractions ${smallAttractions.join(', ')}: ${ATTRACTIONS[smallAttractions[0]].cost} coin → +${ATTRACTIONS[smallAttractions[0]].vp} VP`,
       `Waiʻaleʻale (24): ${ATTRACTIONS[24].cost} coins → +${ATTRACTIONS[24].vp} VP`,
-      'Each attraction counts once',
+      'Only attractions score, and each counts once; vermin close an attraction until cleared',
     ],
     watch: ['Pesticide poisons the land for Birds until Locals restore it', 'Spraying on or next to a farm destroys the farm'],
   },

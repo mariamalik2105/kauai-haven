@@ -1,15 +1,38 @@
 # Development progress
 
-_Last updated 2026-12-05 (interaction & usability audit)._
+_Last updated 2026-12-08 (Dec 7 revisions)._
 
 ## Done
 - All reference files inspected (Program/ empty); docs in `docs/`.
 - Asset pipeline: team drawings → transparent PNGs; board art + PSD tile masks → hit polygons, labels, adjacency; desaturated tile cut-outs; empty-nest variant.
-- Rules engine (`src/engine`) per Dec 1 systems doc, all gaps configurable; 62 passing tests incl. 60 random full-game simulations and the interaction contract.
+- Rules engine (`src/engine`) per Dec 1 systems doc, all gaps configurable; 68 passing tests incl. 60 random full-game simulations and the interaction contract.
 - Phaser 4 board: pan/zoom, hover, legal-target highlighting, pieces, tile-state overlays, animations, event effects.
 - React UI: title → menu → setup → game → results; story & factions; how to play; settings (audio buses, guidance, hand-over cards, reduced motion); credits; autosave + continue; dice challenge; factory confirmation; keyboard tile picker.
 - Procedural audio with faction turn cues; drop-in slots for licensed files.
 - Browser walkthroughs (dev + production) with screenshot review.
+
+## Dec 7 revisions (2026-12-08)
+Source: `reference/Program/Revisions to the Online Version -- Dec 7 2026.docx` (REV7). Rules logged in RULE_CONFLICTS #26–33, decisions D-027–D-033.
+
+### Bug fixed
+- **Story pages could trap the player.** On windows shorter than about 650 px (story page 3, the Birds, and page 12, "One island, four stories"; more pages at 800×560), the page was taller than the window, the screen does not scroll, and the Next button was pushed off-screen, so the story could not be advanced. Reproduced on the live site with `scripts/layout_check.mjs`. Now the page scrolls inside the window, the navigation row is always visible, and the art shrinks on short windows. Hand-over cards and dialogs also scroll if needed.
+
+### Gameplay changes
+| REV7 item | Implemented |
+|---|---|
+| Vermin spread 1 space, not 2; make it clearer | `spreadPerRound: 1` (once per round). Every hand-over card now says where vermin spread this round and how fast they spread |
+| Corpteva produces 1 pesticide per turn, no matter what | +1 on every Corpteva turn from round 1 |
+| Back button: undo before ending the turn | **Back** next to End turn (and Ctrl+Z). Steps back one action at a time; explains when there is nothing to take back. A dice challenge cannot be taken back (PROVISIONAL, #28) |
+| Tourists move anywhere; score only on 2, 3, 5, 7, 9, 11, 15, 17, 21, 24 | Travel to any tile; tile 17 added at 1 coin → 1 VP (PROVISIONAL). Attractions still open to them are highlighted; other tiles have a thin outline, and hovering one says it scores nothing |
+| Tourists start with 20 coins | `startCoins: 20` (also in the Tourists' round-1 line) |
+| Locals can stay where they are | Click the piece, then click it again (or "Keep it here"). It can then act on that tile |
+| Locals move anywhere | Any tile. Tiles where the piece could repel, restore or collect are highlighted |
+| "Can Corpteva roll higher?" | Investigated: the dice are fair (50/50 over thousands of simulated challenges; the screen matches the engine). Not changed, because changing the odds is a Mechanics decision. `challengeCorptevaBonus` is ready if they want it (#33) |
+
+### Unresolved
+- REV7's vermin sentence is unfinished ("Should be more clear that …"). We assumed it asks for clearer spread information; please confirm (#26).
+- Confirmations needed: the dice exception to Back (#28), Tourists standing on vermin tiles (#29), the price of tile 17 (#16/#30), and whether Corpteva should get a dice edge (#33).
+- Not deployed: the changes are local until reviewed.
 
 ## Interaction & usability audit (2026-12-05)
 Triggered by the first playtest of the deployed build: on several turns the player did not know what to do, and clicking tiles did nothing.
