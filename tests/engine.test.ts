@@ -396,6 +396,25 @@ describe('Vermin', () => {
     expect(v.length).toBe(2);
     for (const id of v) if (id !== 16) expect(ADJACENCY[16]).toContain(id);
   });
+  it('come back when wiped out: 2 new infestations at the start of the next round (2026-12-09)', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      let g = cleanGame(seed); // no vermin anywhere
+      g.tiles[2].repellent = 5;
+      g.tiles[3].pesticide = true;
+      g = advanceTo(finishTurn(g), 'corpteva'); // round 2 begins
+      const v = TILE_IDS.filter((id) => g.tiles[id].vermin);
+      expect(v).toHaveLength(RULES.vermin.respawnCount);
+      for (const bad of [1, 4, 10, 20, 2, 3, ...g.corpteva.factories]) expect(v).not.toContain(bad);
+      expect(g.log.some((e) => e.round === 2 && e.text.startsWith('Vermin return'))).toBe(true);
+    }
+  });
+  it('do not respawn while any infestation remains (they spread instead)', () => {
+    let g = cleanGame(5);
+    g.tiles[16].vermin = true;
+    g = advanceTo(finishTurn(g), 'corpteva');
+    expect(g.log.some((e) => e.text.startsWith('Vermin return'))).toBe(false);
+    expect(TILE_IDS.filter((id) => g.tiles[id].vermin)).toHaveLength(2);
+  });
   it('are stopped by pesticide and destroy nests they spread into', () => {
     let g = cleanGame(5);
     g.tiles[16].vermin = true;

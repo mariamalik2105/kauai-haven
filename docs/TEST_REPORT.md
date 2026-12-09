@@ -1,4 +1,9 @@
-# Test report — 2026-12-08 (Dec 7 revisions)
+# Test report — 2026-12-08 (Dec 7 revisions), updated 2026-12-09
+
+**2026-12-09 vermin follow-up: 70 / 70 passed.** Two new tests:
+- With no vermin left, exactly 2 new infestations appear at the start of the next round. This was checked over 40 seeds, and they never landed on 1, 4, 10, 20, a factory, or a repellent or pesticide tile. Each was logged as "Vermin return".
+- While any infestation remains, the vermin spread as usual and do not respawn.
+
 
 ## Summary
 - **Vitest: 68 / 68 passed.** That is `tests/engine.test.ts` (43) and `tests/guidance.test.ts` (25). The earlier suite's cases were updated to the revised rules (REV7).

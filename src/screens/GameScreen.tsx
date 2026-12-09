@@ -144,10 +144,14 @@ function VerminNote({ game }: { game: GameState }) {
   let text: string;
   if (game.round < v.firstSpreadRound) text = `Vermin start spreading in round ${v.firstSpreadRound}: ${rate} at the start of each round.`;
   else {
-    const spread = game.log.filter((e) => e.round === game.round && e.faction === 'vermin' && e.text.startsWith('Vermin spread'));
+    const spread = game.log.filter(
+      (e) => e.round === game.round && e.faction === 'vermin' && (e.text.startsWith('Vermin spread') || e.text.startsWith('Vermin return')),
+    );
     text = spread.length
       ? `${spread.map((e) => e.text).join(' ')} Vermin spread to ${rate} at the start of every round.`
-      : `No new vermin this round: repellent and pesticide held them back. Vermin spread to ${rate} at the start of every round.`;
+      : `No new vermin this round: repellent and pesticide held them back. Vermin spread to ${rate} at the start of every round${
+          v.respawnWhenGone ? `, and if all are cleared, ${v.respawnCount} new infestations appear` : ''
+        }.`;
   }
   return (
     <p className="vermin-note">

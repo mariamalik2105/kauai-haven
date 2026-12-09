@@ -38,6 +38,12 @@ export const RULES = {
     spreadPerRound: 1,
     /** PROVISIONAL: first spread happens at the start of round 2. */
     firstSpreadRound: 2,
+    /** User request 2026-12-09: "if the Vermin count runs down to 0, 2 new Vermin infestations will crop up in
+     *  random spots at the start of the round" — otherwise clearing them early removes them for good.
+     *  PROVISIONAL placement: same tiles as the opening spawn (not 1, 4, 10, 20), never onto repellent, pesticide
+     *  or a factory (XLSX B12: vermin "will not conflict with Corpteva"). */
+    respawnWhenGone: true,
+    respawnCount: 2,
     /** XLSX A12: "Vermin will be stopped by pesticide-sprayed tiles". */
     blockedByPesticide: true,
   },

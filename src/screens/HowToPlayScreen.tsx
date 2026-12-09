@@ -56,9 +56,16 @@ export function RulesReference({ compact = false, focus }: { compact?: boolean; 
             Four players share one device. The first faction to <b>{RULES.victoryPoints} victory points</b> wins at once.
           </li>
           <li>
-            Each round the island moves first: <b>vermin spread</b> to {RULES.vermin.spreadPerRound} neighbouring tile{RULES.vermin.spreadPerRound === 1 ? '' : 's'}, repellent wears down, and the
-            pesticide market shifts. Then {RULES.turnOrder.map((f) => FACTION_STORIES[f].name).join(', then ')} take their turns.
+            Each round the island moves first: <b>vermin spread {RULES.vermin.spreadPerRound} tile{RULES.vermin.spreadPerRound === 1 ? '' : 's'} at a time</b>{' '}
+            into a neighbouring tile, repellent wears down, and the pesticide market shifts. Then{' '}
+            {RULES.turnOrder.map((f) => FACTION_STORIES[f].name).join(', then ')} take their turns.
           </li>
+          {RULES.vermin.respawnWhenGone && (
+            <li>
+              Vermin always come back: if every infestation has been cleared, {RULES.vermin.respawnCount} new ones appear on random tiles at the start of
+              the next round.
+            </li>
+          )}
           <li>Tiles are the 24 numbered regions on the map. Two tiles are neighbours when their drawn borders touch.</li>
           <li>Lit tiles show where you can go or act; brightly lit ones are worth a visit. Hover any tile to read what is there.</li>
           <li>

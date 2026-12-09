@@ -230,26 +230,48 @@ function roundPhase(state: GameState, rng: Rng, events: GameEvent[]) {
   events.push({ kind: 'market', price: state.corpteva.marketPrice });
 
   if (state.round >= RULES.vermin.firstSpreadRound) {
-    const candidates = spreadCandidates(state);
-    const chosen = rng.sample(candidates, RULES.vermin.spreadPerRound);
-    for (const id of chosen) {
-      const t = state.tiles[id];
-      t.vermin = true;
-      if (t.egg) {
-        t.egg = null;
-        events.push({ kind: 'egg-destroyed', tile: id, by: 'vermin' });
+    const v = RULES.vermin;
+    if (v.respawnWhenGone && !TILE_IDS.some((id) => state.tiles[id].vermin)) {
+      // Every infestation was cleared: new ones crop up instead of spreading (nothing left to spread from).
+      const chosen = rng.sample(respawnCandidates(state), v.respawnCount);
+      for (const id of chosen) infest(state, events, id);
+      if (chosen.length) {
+        events.push({ kind: 'vermin-spawn', tiles: chosen });
+        log(state, 'vermin', `Vermin return: new infestations at ${chosen.map(tileTitle).join(' and ')}.`);
       }
-      if (t.nest) {
-        t.nest = false;
-        events.push({ kind: 'nest-destroyed', tile: id, by: 'vermin' });
-        log(state, 'vermin', `Vermin overrun the nest at ${tileTitle(id)}.`);
+    } else {
+      const chosen = rng.sample(spreadCandidates(state), v.spreadPerRound);
+      for (const id of chosen) infest(state, events, id);
+      if (chosen.length) {
+        events.push({ kind: 'vermin-spread', tiles: chosen });
+        log(state, 'vermin', `Vermin spread to ${chosen.map(tileTitle).join(' and ')}.`);
       }
-    }
-    if (chosen.length) {
-      events.push({ kind: 'vermin-spread', tiles: chosen });
-      log(state, 'vermin', `Vermin spread to ${chosen.map(tileTitle).join(' and ')}.`);
     }
   }
+}
+
+function infest(state: GameState, events: GameEvent[], id: TileId) {
+  const t = state.tiles[id];
+  t.vermin = true;
+  if (t.egg) {
+    t.egg = null;
+    events.push({ kind: 'egg-destroyed', tile: id, by: 'vermin' });
+  }
+  if (t.nest) {
+    t.nest = false;
+    events.push({ kind: 'nest-destroyed', tile: id, by: 'vermin' });
+    log(state, 'vermin', `Vermin overrun the nest at ${tileTitle(id)}.`);
+  }
+}
+
+/** Where new infestations may appear once every vermin has been cleared. */
+export function respawnCandidates(state: GameState): TileId[] {
+  const excluded = RULES.vermin.excludedStartTiles as readonly number[];
+  return TILE_IDS.filter((id) => {
+    const t = state.tiles[id];
+    if (excluded.includes(id) || t.repellent > 0 || t.factory) return false;
+    return !(RULES.vermin.blockedByPesticide && t.pesticide);
+  });
 }
 
 export function spreadCandidates(state: GameState): TileId[] {

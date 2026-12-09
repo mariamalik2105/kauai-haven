@@ -36,7 +36,9 @@ export const TIPS: Tip[] = [
   {
     id: 'vermin',
     title: 'Vermin',
-    text: `Brown-hazed tiles are overrun by vermin. From round ${RULES.vermin.firstSpreadRound}, at the start of every round they spread to ${RULES.vermin.spreadPerRound} neighbouring tile${RULES.vermin.spreadPerRound === 1 ? '' : 's'}. Tourists cannot visit an attraction they hold, Birds cannot lay eggs there, and a nest they reach is destroyed.`,
+    text: `Brown-hazed tiles are overrun by vermin. From round ${RULES.vermin.firstSpreadRound}, at the start of every round they spread to ${RULES.vermin.spreadPerRound} neighbouring tile${RULES.vermin.spreadPerRound === 1 ? '' : 's'}. Tourists cannot visit an attraction they hold, Birds cannot lay eggs there, and a nest they reach is destroyed.${
+      RULES.vermin.respawnWhenGone ? ` Clear them all and ${RULES.vermin.respawnCount} new infestations appear at random the next round.` : ''
+    }`,
     when: (g) => any(g, (id) => g.tiles[id].vermin),
   },
   {

@@ -1,6 +1,6 @@
 # Development progress
 
-_Last updated 2026-12-08 (Dec 7 revisions)._
+_Last updated 2026-12-09 (vermin follow-up)._
 
 ## Done
 - All reference files inspected (Program/ empty); docs in `docs/`.
@@ -10,6 +10,11 @@ _Last updated 2026-12-08 (Dec 7 revisions)._
 - React UI: title → menu → setup → game → results; story & factions; how to play; settings (audio buses, guidance, hand-over cards, reduced motion); credits; autosave + continue; dice challenge; factory confirmation; keyboard tile picker.
 - Procedural audio with faction turn cues; drop-in slots for licensed files.
 - Browser walkthroughs (dev + production) with screenshot review.
+
+## Vermin follow-up (2026-12-09)
+- **Vermin can no longer be wiped out for good.** When no infestation is left at the start of a round, 2 new ones appear on random tiles (not 1, 4, 10 or 20, and never on repellent, pesticide or a factory). This is announced on the hand-over cards and in the chronicle, and explained in the rules and the vermin tip (RULE_CONFLICTS #34, D-034).
+- **Rules text says vermin spread 1 tile at a time.** This covers the How to play page and the writers' vermin line in the story and the round-2 narration, which said "2 tiles at a time" (D-035).
+- Tests: 70/70, including 2 new respawn tests.
 
 ## Dec 7 revisions (2026-12-08)
 Source: `reference/Program/Revisions to the Online Version -- Dec 7 2026.docx` (REV7). Rules logged in RULE_CONFLICTS #26–33, decisions D-027–D-033.

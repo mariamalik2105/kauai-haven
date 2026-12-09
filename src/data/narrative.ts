@@ -6,6 +6,8 @@
  *  - "Kaua'I" (I5) capitalisation typo corrected
  *  - "$860" (G3) shown as the current starting coins (RULES.tourists.startCoins: 12 in DEC1, 20 since the
  *    Dec 7 revisions) to match the rules (RULE_CONFLICTS #8, #30)
+ *  - vermin "2 tiles at a time" (B12) shown with the current spread rate (RULES.vermin.spreadPerRound: 1 since
+ *    the Dec 7 revisions; RULE_CONFLICTS #26)
  */
 import { RULES } from '../engine/config';
 import type { FactionId } from '../engine/types';
@@ -102,7 +104,7 @@ export const FACTION_STORIES: Record<FactionId, FactionStory> = {
 
 /** XLSX B12 */
 export const VERMIN_STORY =
-  "While you're enjoying Kauaʻi, you'll have to deal with vermin roaming around the island. Mosquitos and rats will spread across the island and disrupt your activities 2 tiles at a time. Although Birds can visit infected tiles, they cannot lay eggs on infected tiles, and if the Vermin enter a tile with a nest on it, those eggs will be destroyed. Tourists are not able to visit Vermin-infected tiles, while Locals can spray repellent to deter them temporarily. Vermin will be stopped by pesticide-sprayed tiles, but otherwise, they will not conflict with Corpteva. Be wary and stay clear of these pests, a natural part of life.";
+  `While you're enjoying Kauaʻi, you'll have to deal with vermin roaming around the island. Mosquitos and rats will spread across the island and disrupt your activities ${RULES.vermin.spreadPerRound} tile${RULES.vermin.spreadPerRound === 1 ? '' : 's'} at a time. Although Birds can visit infected tiles, they cannot lay eggs on infected tiles, and if the Vermin enter a tile with a nest on it, those eggs will be destroyed. Tourists are not able to visit Vermin-infected tiles, while Locals can spray repellent to deter them temporarily. Vermin will be stopped by pesticide-sprayed tiles, but otherwise, they will not conflict with Corpteva. Be wary and stay clear of these pests, a natural part of life.`;
 
 /** XLSX H3:I8 */
 export const INTERACTIONS: { title: string; text: string; factions: FactionId[] }[] = [
